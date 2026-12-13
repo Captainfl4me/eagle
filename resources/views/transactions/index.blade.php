@@ -89,16 +89,19 @@
                                     <p class="text-sm text-muted">${{ number_format($t->amount, 2) }}@if ($t->description) · {{ $t->description }} @endif</p>
                                 </div>
                             </div>
-                            <form method="POST" action="{{ route('transactions.update', $t->id) }}" class="flex flex-wrap items-center gap-2 mt-2">
+                            <form method="POST" action="{{ route('transactions.update', $t->id) }}" class="flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-line">
                                 @csrf
                                 @method('PATCH')
-                                <input type="number" step="0.01" min="0.01" name="amount" value="{{ old('amount', (float) $t->amount) }}" required
+                                <span class="sr-only">Edit transaction</span>
+                                <input type="number" step="0.01" min="0.01" name="amount" value="{{ old('amount', number_format((float) $t->amount, 2, '.', '')) }}" required
+                                       aria-label="Amount"
                                        class="rounded-md border border-line bg-surface text-text shadow-sm text-sm w-24" />
                                 <input type="text" name="description" value="{{ old('description', $t->description) }}" maxlength="255"
-                                       class="flex-1 min-w-0 rounded-md border border-line bg-surface text-text shadow-sm text-sm" />
+                                       aria-label="Description"
+                                       class="flex-1 min-w-[8rem] rounded-md border border-line bg-surface text-text shadow-sm text-sm" />
                                 <button type="submit" class="text-sm text-primary hover:underline">Save</button>
                             </form>
-                            <form method="POST" action="{{ route('transactions.destroy', $t->id) }}" onsubmit="return confirm('Delete this transaction?');" class="mt-1">
+                            <form method="POST" action="{{ route('transactions.destroy', $t->id) }}" onsubmit="return confirm('Delete this transaction?');" class="mt-1 text-right">
                                 @csrf
                                 @method('DELETE')
                                 <button type="submit" class="text-sm text-red-600 dark:text-red-400 hover:underline">Delete</button>

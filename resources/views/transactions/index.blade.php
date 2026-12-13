@@ -99,12 +99,12 @@
                                 <input type="text" name="description" value="{{ old('description', $t->description) }}" maxlength="255"
                                        aria-label="Description"
                                        class="flex-1 min-w-[8rem] rounded-md border border-line bg-surface text-text shadow-sm text-sm" />
-                                <button type="submit" class="text-sm text-primary hover:underline">Save</button>
+                                <button type="submit" class="inline-block px-2 py-1 select-none text-sm text-primary hover:underline">Save</button>
                             </form>
                             <form method="POST" action="{{ route('transactions.destroy', $t->id) }}" onsubmit="return confirm('Delete this transaction?');" class="mt-1 text-right">
                                 @csrf
                                 @method('DELETE')
-                                <button type="submit" class="text-sm text-red-600 dark:text-red-400 hover:underline">Delete</button>
+                                <button type="submit" class="inline-block px-2 py-1 select-none text-sm text-red-600 dark:text-red-400 hover:underline">Delete</button>
                             </form>
                         </li>
                     @endforeach

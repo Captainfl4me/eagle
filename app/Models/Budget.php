@@ -18,6 +18,14 @@ class Budget extends Model
     }
 
     /**
+     * Get the transactions categorized under this budget.
+     */
+    public function transactions(): HasMany
+    {
+        return $this->hasMany(Transaction::class);
+    }
+
+    /**
      * Get the reallocations made into this budget.
      */
     public function reallocationsIn(): HasMany

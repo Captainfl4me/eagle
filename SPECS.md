@@ -46,6 +46,7 @@ Borrowing / reallocation: the user can reallocate money from one budget to anoth
 - Source and recipient must both be owned by the authenticated user (sharing not yet implemented); self-reallocation is rejected.
 Envelope-positivity alert: an alert banner is displayed on the dashboard and on the budget details page when the running total of a budget dips below zero for any month; it clears once the user resolves the conflict with a reallocation. A dip below zero means a budget has not been properly represented (in real life budgets are always positive): it signals that a reallocation was performed but not yet reported by the user.
 Login and register pages.
+Monthly transaction list: a dedicated page (`/transactions`) shows the transactions of one month at a time (previous/next month navigation, `?month=YYYY-M` in the query string, defaults to the current month). Each transaction is categorized against one of the user's existing budgets (the budget acts as the category), has a date within the displayed month, an amount > 0 and an optional description. The page shows the month total and lets the user add, edit (amount and description only — the date is immutable, like reallocation months) and delete transactions. Transactions are purely informative: they never mutate `budgeted`/`realized` amounts or computed metrics. A transaction's budget must belong to the authenticated user; deleting a budget cascades to its transactions.
 
 ## Requirements — money domain
 

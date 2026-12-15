@@ -26,8 +26,37 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const hint = document.getElementById('check-connection-hint');
     const accountsArea = document.getElementById('accounts-area');
+    const form = document.getElementById('bank-account-form');
 
     const inputClasses = 'w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent';
+
+    /*
+     * Visual validation: inputs that fail the browser's native form checks
+     * (required, pattern, ...) get a red border on top of the popup message.
+     * 'invalid' does not bubble, so listen in the capture phase.
+     */
+    if (form) {
+        form.addEventListener('invalid', (event) => {
+            const target = event.target;
+            if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement)) {
+                return;
+            }
+            // For a radio inside an account card, highlight the card itself.
+            const card = target.type === 'radio' ? target.closest('label') : null;
+            (card || target).classList.add('input-invalid');
+        }, true);
+        // Clear the red border as soon as the field is edited again.
+        form.addEventListener('input', (event) => {
+            const target = event.target;
+            if (target instanceof HTMLElement) {
+                target.classList.remove('input-invalid');
+                const card = target.closest('label');
+                if (card) {
+                    card.classList.remove('input-invalid');
+                }
+            }
+        });
+    }
 
     // Manual fallback: swap the cards for a plain account-id text input.
     document.getElementById('account-id-manual').addEventListener('click', () => {
@@ -87,7 +116,7 @@ document.addEventListener('DOMContentLoaded', () => {
         accounts.forEach((account, index) => {
             const accountId = account.account_id || account.id || '';
             const card = document.createElement('label');
-            card.className = 'flex items-center justify-between gap-3 p-4 border border-line rounded-lg bg-surface hover:bg-surface-alt transition-colors';
+            card.className = 'flex items-center justify-between gap-3 p-4 border border-line rounded-lg bg-surface hover:bg-surface-alt transition-colors clickable';
 
             const left = document.createElement('div');
             left.className = 'flex items-center gap-3 min-w-0';
@@ -130,7 +159,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const manualButton = document.createElement('button');
         manualButton.type = 'button';
         manualButton.id = 'account-id-manual';
-        manualButton.className = 'text-primary hover:underline';
+        manualButton.className = 'text-primary hover:underline clickable';
         manualButton.textContent = 'enter the id manually';
         manual.appendChild(document.createTextNode('or '));
         manual.appendChild(manualButton);
@@ -162,7 +191,7 @@ document.addEventListener('DOMContentLoaded', () => {
     function highlightSelectedCard() {
         accountsArea.querySelectorAll('label').forEach((card) => {
             const radio = card.querySelector('input[name="account_id"]');
-            card.className = 'flex items-center justify-between gap-3 p-4 border border-line rounded-lg transition-colors '
+            card.className = 'flex items-center justify-between gap-3 p-4 border border-line rounded-lg transition-colors clickable '
                 + (radio && radio.checked ? 'bg-surface-alt' : 'bg-surface hover:bg-surface-alt');
         });
     }

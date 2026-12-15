@@ -1,0 +1,16 @@
+/*
+ * Small affordance styles that live outside the compiled Tailwind bundle
+ * (public/build is a build artifact — these work without running npm).
+ * Loaded after the Vite stylesheet so the rules win on equal specificity.
+ */
+
+/* Pointer cursor for clickable text and controls (toggles, <summary>, cards, buttons). */
+.clickable {
+    cursor: pointer;
+}
+
+/* Inputs that failed native form validation get a red border in addition to
+   the browser's validation message (class added by public/js/bank-accounts-create.js). */
+.input-invalid {
+    border-color: #dc2626 !important; /* red-600 */
+}

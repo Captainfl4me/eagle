@@ -7,6 +7,7 @@
         <link rel="preconnect" href="https://fonts.bunny.net">
         <link href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600" rel="stylesheet" />
         @vite(['resources/css/app.css', 'resources/js/app.js'])
+        <link rel="stylesheet" href="{{ asset('css/ui.css') }}">
     </head>
     <body class="bg-background text-text flex min-h-screen flex-col">
     @include('partials.header')
@@ -41,7 +42,7 @@
                     <div class="flex items-center justify-between mb-2">
                         <label for="backend" class="block text-sm font-medium">woob backend (module)</label>
                         @if (!empty($modules))
-                            <button type="button" id="backend-manual-toggle" class="text-xs text-primary hover:underline">enter manually</button>
+                            <button type="button" id="backend-manual-toggle" class="text-xs text-primary hover:underline clickable">enter manually</button>
                         @endif
                     </div>
                     <div id="backend-field">
@@ -81,7 +82,7 @@
                 </div>
 
                 <details id="advanced-options">
-                    <summary class="text-sm text-primary hover:underline select-none">Advanced — extra module options</summary>
+                    <summary class="text-sm text-primary hover:underline select-none clickable">Advanced — extra module options</summary>
                     <div class="mt-2">
                         <label for="extra_options" class="block text-sm font-medium mb-2">Extra module options (optional)</label>
                         <textarea name="extra_options" id="extra_options" rows="2" placeholder="key=value per line"
@@ -96,18 +97,18 @@
                         <button type="button" id="check-connection"
                             data-url="{{ route('bank-accounts.accounts') }}"
                             data-csrf="{{ csrf_token() }}"
-                            class="px-3 py-1 rounded-lg border border-line bg-surface hover:bg-surface-alt text-sm">Check connection</button>
+                            class="px-3 py-1 rounded-lg border border-line bg-surface hover:bg-surface-alt text-sm clickable">Check connection</button>
                     </div>
 
                     <div id="accounts-area" data-manual-label="{{ old('account_id') }}">
-                        <p class="text-xs text-muted">Click <strong>Check connection</strong> to verify the credentials and load your accounts as cards to pick from, or <button type="button" id="account-id-manual" class="text-primary hover:underline">enter the id manually</button>.</p>
+                        <p class="text-xs text-muted">Click <strong>Check connection</strong> to verify the credentials and load your accounts as cards to pick from, or <button type="button" id="account-id-manual" class="text-primary hover:underline clickable">enter the id manually</button>.</p>
                     </div>
                     <p class="mt-1 text-xs text-muted" id="check-connection-hint"></p>
                 </div>
 
                 <p class="text-xs text-muted">Imported transactions arrive <strong>uncategorized</strong> — you categorize them into one of your budgets on the Transactions page.</p>
 
-                <button type="submit" class="w-full bg-primary text-white py-2 px-4 rounded-lg hover:bg-secondary transition-colors">Add bank account</button>
+                <button type="submit" class="w-full bg-primary text-white py-2 px-4 rounded-lg hover:bg-secondary transition-colors clickable">Add bank account</button>
             </form>
         </div>
 

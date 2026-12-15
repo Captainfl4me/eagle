@@ -77,6 +77,18 @@ class BankAccountTest extends TestCase
         $response->assertSee('Advanced — extra module options', false);
         $response->assertSee('<details id="advanced-options">', false);
         $response->assertSee('js/bank-accounts-create.js', false);
+        // Affordances: ui.css loaded, pointer-cursor class on the interactive elements
+        // (enter manually, Advanced summary, Check connection, enter id manually, Add bank account).
+        $response->assertSee('css/ui.css', false);
+        foreach ([
+            'id="backend-manual-toggle" class="text-xs text-primary hover:underline clickable"',
+            'select-none clickable">Advanced',
+            'text-sm clickable">Check connection',
+            'id="account-id-manual" class="text-primary hover:underline clickable"',
+            'transition-colors clickable">Add bank account',
+        ] as $needle) {
+            $response->assertSee($needle, false);
+        }
     }
 
     public function test_create_page_has_no_account_id_input_until_picked()

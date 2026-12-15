@@ -3,7 +3,6 @@
 namespace Tests\Unit;
 
 use App\Models\BankAccount;
-use App\Models\Budget;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\BankSyncService;
@@ -18,11 +17,9 @@ class BankSyncServiceTest extends TestCase
     private function account(array $attributes = []): BankAccount
     {
         $user = User::factory()->create();
-        $budget = Budget::factory()->create(['user_id' => $user->id, 'name' => 'Groceries']);
 
         return BankAccount::factory()->create(array_merge([
             'user_id' => $user->id,
-            'default_budget_id' => $budget->id,
             'backend' => 'cragr',
             'account_id' => '73941722595',
             'credentials' => ['login' => 'jane', 'password' => 's3cret'],
@@ -50,7 +47,8 @@ class BankSyncServiceTest extends TestCase
 
         $expense = Transaction::where('external_id', 'op1')->sole();
         $this->assertSame($account->id, $expense->bank_account_id);
-        $this->assertSame($account->default_budget_id, $expense->budget_id);
+        // Imported transactions start uncategorized; the user categorizes them later.
+        $this->assertNull($expense->budget_id);
         $this->assertSame('2026-01-05', $expense->date->format('Y-m-d'));
         $this->assertSame('42.50', $expense->amount); // abs(), invariant amount > 0
         $this->assertFalse($expense->is_credit);

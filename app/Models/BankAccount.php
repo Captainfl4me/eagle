@@ -19,7 +19,6 @@ class BankAccount extends Model
         'name',
         'backend',
         'account_id',
-        'default_budget_id',
         'credentials',
         'last_synced_at',
     ];
@@ -39,14 +38,6 @@ class BankAccount extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
-    }
-
-    /**
-     * Get the budget imported transactions are categorized into by default.
-     */
-    public function defaultBudget(): BelongsTo
-    {
-        return $this->belongsTo(Budget::class, 'default_budget_id');
     }
 
     /**

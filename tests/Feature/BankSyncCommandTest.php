@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Models\BankAccount;
-use App\Models\Budget;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\WoobClient;
@@ -18,11 +17,8 @@ class BankSyncCommandTest extends TestCase
 
     private function accountFor(User $user, array $attributes = []): BankAccount
     {
-        $budget = Budget::factory()->create(['user_id' => $user->id]);
-
         return BankAccount::factory()->create(array_merge([
             'user_id' => $user->id,
-            'default_budget_id' => $budget->id,
         ], $attributes));
     }
 

@@ -42,7 +42,6 @@
                                     <p class="font-medium">{{ $account->name }}</p>
                                     <p class="text-sm text-muted">
                                         woob: {{ $account->backend }} · account {{ $account->account_id }}
-                                        · imports into “{{ $account->defaultBudget->name }}”
                                     </p>
                                     <p class="text-sm text-muted">
                                         {{ $account->last_synced_at ? 'Last synced '.$account->last_synced_at->format('M j, Y H:i') : 'Never synced' }}

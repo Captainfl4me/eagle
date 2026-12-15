@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Models\BankAccount;
-use App\Models\Budget;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\WoobClient;
@@ -19,14 +18,11 @@ class BankAccountTest extends TestCase
 
     private User $user;
 
-    private Budget $budget;
-
     protected function setUp(): void
     {
         parent::setUp();
 
         $this->user = User::factory()->create();
-        $this->budget = Budget::factory()->create(['user_id' => $this->user->id, 'name' => 'Groceries']);
     }
 
     private function validPayload(array $overrides = []): array
@@ -35,7 +31,6 @@ class BankAccountTest extends TestCase
             'name' => 'Everyday checking',
             'backend' => 'cragr',
             'account_id' => '73941722595',
-            'default_budget_id' => $this->budget->id,
             'login' => 'jane',
             'password' => 's3cret',
             'extra_options' => null,
@@ -63,6 +58,35 @@ class BankAccountTest extends TestCase
         $response->assertDontSee('Other secret account');
     }
 
+    public function test_create_page_shows_backend_dropdown_with_installed_modules()
+    {
+        $this->app->instance(WoobClient::class, new FakeWoobClient(modules: [
+            ['name' => 'ing', 'description' => 'ING bank'],
+            ['name' => 'cragr', 'description' => 'Credit Agricole'],
+        ]));
+
+        $response = $this->actingAs($this->user)->get(route('bank-accounts.create'));
+
+        $response->assertOk();
+        $response->assertSee('<select name="backend"', false);
+        $response->assertSee('value="cragr"', false);
+        $response->assertSee('Credit Agricole');
+        $response->assertSee('enter manually', false);
+    }
+
+    public function test_create_page_falls_back_to_text_input_when_modules_cannot_be_listed()
+    {
+        $fake = new FakeWoobClient;
+        $fake->exception = new WoobException('woob binary not found — install woob');
+        $this->app->instance(WoobClient::class, $fake);
+
+        $response = $this->actingAs($this->user)->get(route('bank-accounts.create'));
+
+        $response->assertOk();
+        $response->assertSee('<input type="text" name="backend"', false);
+        $response->assertDontSee('<select name="backend"', false);
+    }
+
     public function test_store_creates_account_with_credentials_encrypted_at_rest()
     {
         $response = $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
@@ -73,7 +97,6 @@ class BankAccountTest extends TestCase
         $account = BankAccount::sole();
         $this->assertSame($this->user->id, $account->user_id);
         $this->assertSame('cragr', $account->backend);
-        $this->assertSame($this->budget->id, $account->default_budget_id);
 
         // The cast decrypts transparently...
         $this->assertSame([
@@ -108,13 +131,8 @@ class BankAccountTest extends TestCase
         $this->assertDatabaseCount('bank_accounts', 0);
     }
 
-    public function test_store_rejects_another_users_budget_and_duplicates()
+    public function test_store_rejects_duplicates()
     {
-        $otherBudget = Budget::factory()->create(['user_id' => User::factory()->create()->id]);
-
-        $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload(['default_budget_id' => $otherBudget->id]))
-            ->assertSessionHasErrors('default_budget_id');
-
         $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload());
         $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload())
             ->assertSessionHasErrors('account_id');
@@ -135,17 +153,14 @@ class BankAccountTest extends TestCase
         $this->assertDatabaseHas('bank_accounts', ['id' => $otherAccount->id]);
     }
 
-    public function test_sync_endpoint_imports_transactions_with_faked_woob()
+    public function test_sync_endpoint_imports_transactions_uncategorized_with_faked_woob()
     {
         $fake = new FakeWoobClient([
             ['id' => 'op1', 'date' => '2026-01-05', 'amount' => -42.50, 'label' => 'GROCERY STORE'],
         ]);
         $this->app->instance(WoobClient::class, $fake);
 
-        $account = BankAccount::factory()->create([
-            'user_id' => $this->user->id,
-            'default_budget_id' => $this->budget->id,
-        ]);
+        $account = BankAccount::factory()->create(['user_id' => $this->user->id]);
 
         $response = $this->actingAs($this->user)->post(route('bank-accounts.sync', $account->id));
 
@@ -157,7 +172,7 @@ class BankAccountTest extends TestCase
         $this->assertSame($account->id, $transaction->bank_account_id);
         $this->assertSame('op1', $transaction->external_id);
         $this->assertSame('42.50', $transaction->amount);
-        $this->assertSame($this->budget->id, $transaction->budget_id);
+        $this->assertNull($transaction->budget_id); // uncategorized until the user categorizes it
         $this->assertNotNull($account->fresh()->last_synced_at);
     }
 
@@ -170,7 +185,7 @@ class BankAccountTest extends TestCase
         $fake->exception = new WoobException('woob exploded');
         $this->app->instance(WoobClient::class, $fake);
 
-        $account = BankAccount::factory()->create(['user_id' => $this->user->id, 'default_budget_id' => $this->budget->id]);
+        $account = BankAccount::factory()->create(['user_id' => $this->user->id]);
         $this->actingAs($this->user)->post(route('bank-accounts.sync', $account->id))
             ->assertSessionHasErrors('sync');
 

@@ -43,5 +43,12 @@ class AppServiceProvider extends ServiceProvider
                 Limit::perMinute(10)->by('register:'.$request->ip()),
             ];
         });
+
+        // Bank sync shells out to woob and hits external bank sites: throttle per user + IP.
+        RateLimiter::for('bank-sync', function (Request $request) {
+            return [
+                Limit::perMinute(10)->by('bank-sync:'.($request->user()?->id ?? 'guest').'|'.$request->ip()),
+            ];
+        });
     }
 }

@@ -156,4 +156,48 @@ class WoobClientTest extends TestCase
         $this->expectExceptionMessageMatches('/woob/');
         $client->history('12345', 'cragr', null, 'eagle7');
     }
+
+    public function test_list_modules_parses_and_sorts_module_list_without_workdir()
+    {
+        $client = $this->clientWithRunner(null, [
+            'stdout' => json_encode([
+                ['name' => 'ing', 'description' => 'ING bank'],
+                ['name' => 'cragr', 'description' => 'Credit Agricole'],
+                ['description' => 'no name, skipped'],
+            ]),
+        ], $captured);
+
+        $modules = $client->listModules();
+
+        $this->assertSame('cragr', $modules[0]['name']);
+        $this->assertSame('Credit Agricole', $modules[0]['description']);
+        $this->assertSame('ing', $modules[1]['name']);
+        // First variant tried, JSON formatter requested, no credentials → no isolated workdir.
+        $this->assertStringContainsString("'backends' 'list-modules' '-f' 'json'", $captured['command']);
+        $this->assertArrayNotHasKey('WOOB_WORKDIR', $captured['env']);
+    }
+
+    public function test_list_modules_falls_back_to_other_subcommand_variants()
+    {
+        $runner = function (string $command) {
+            if ($command === "'boobank' 'modules' '-f' 'json'") {
+                return ['stdout' => json_encode([['name' => 'cragr', 'description' => '']]), 'stderr' => '', 'exitCode' => 0];
+            }
+
+            return ['stdout' => '', 'stderr' => 'unknown command', 'exitCode' => 1];
+        };
+        $client = $this->clientWithRunner($runner, [], $captured);
+
+        $modules = $client->listModules();
+
+        $this->assertSame('cragr', $modules[0]['name']);
+    }
+
+    public function test_list_modules_throws_when_no_variant_works()
+    {
+        $client = $this->clientWithRunner(null, ['stderr' => 'unknown command', 'exitCode' => 1], $captured);
+
+        $this->expectException(WoobException::class);
+        $client->listModules();
+    }
 }

@@ -16,16 +16,29 @@ class FakeWoobClient extends WoobClient
     /** @var array<int, array<string, mixed>> */
     public array $accounts = [];
 
+    /** @var array<int, array{name: string, description: string}> */
+    public array $modules = [];
+
     public ?WoobException $exception = null;
 
     /** @var array<int, array<string, mixed>> */
     public array $historyCalls = [];
 
-    public function __construct(array $historyOps = [], array $accounts = [])
+    public function __construct(array $historyOps = [], array $accounts = [], array $modules = [])
     {
         // Intentionally skip the parent constructor: no binary/config needed.
         $this->historyOps = $historyOps;
         $this->accounts = $accounts;
+        $this->modules = $modules;
+    }
+
+    public function listModules(): array
+    {
+        if ($this->exception) {
+            throw $this->exception;
+        }
+
+        return $this->modules;
     }
 
     public function listAccounts(string $module, ?array $credentials): array

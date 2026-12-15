@@ -38,10 +38,33 @@
                 </div>
 
                 <div>
-                    <label for="backend" class="block text-sm font-medium mb-2">woob backend (module)</label>
-                    <input type="text" name="backend" id="backend" value="{{ old('backend') }}" placeholder="e.g., cragr, ing,boursorama" required
-                           class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent" />
-                    <p class="mt-1 text-xs text-muted">The woob module for your bank, as installed on the server.</p>
+                    <div class="flex items-center justify-between mb-2">
+                        <label for="backend" class="block text-sm font-medium">woob backend (module)</label>
+                        @if (!empty($modules))
+                            <button type="button" id="backend-manual-toggle" class="text-xs text-primary hover:underline">enter manually</button>
+                        @endif
+                    </div>
+                    <div id="backend-field">
+                        @if (!empty($modules))
+                            <select name="backend" id="backend" required
+                                    class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
+                                <option value="" disabled @selected(old('backend') === null)>Select your bank's module…</option>
+                                @foreach ($modules as $module)
+                                    <option value="{{ $module['name'] }}" @selected(old('backend') === $module['name'])>{{ $module['name'] }}@if ($module['description']) — {{ $module['description'] }}@endif</option>
+                                @endforeach
+                            </select>
+                        @else
+                            <input type="text" name="backend" id="backend" value="{{ old('backend') }}" placeholder="e.g., cragr" required
+                                   class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent" />
+                        @endif
+                    </div>
+                    <p class="mt-1 text-xs text-muted">
+                        @if (!empty($modules))
+                            The woob modules installed on this server — pick your bank's one.
+                        @else
+                            Could not list the installed woob modules (is woob installed on the server?) — type the module name manually, e.g. cragr.
+                        @endif
+                    </p>
                 </div>
 
                 <div>
@@ -76,22 +99,26 @@
                     <p class="mt-1 text-xs text-muted" id="list-accounts-hint">Pick your account from your bank's list, or type the id manually.</p>
                 </div>
 
-                <div>
-                    <label for="default_budget_id" class="block text-sm font-medium mb-2">Import into budget</label>
-                    <select name="default_budget_id" id="default_budget_id" required
-                            class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
-                        @foreach ($budgets as $budget)
-                            <option value="{{ $budget->id }}" @selected(old('default_budget_id') == $budget->id)>{{ $budget->name }}</option>
-                        @endforeach
-                    </select>
-                    <p class="mt-1 text-xs text-muted">Imported transactions are categorized into this budget (you can re-categorize them later).</p>
-                </div>
+                <p class="text-xs text-muted">Imported transactions arrive <strong>uncategorized</strong> — you categorize them into one of your budgets on the Transactions page.</p>
 
                 <button type="submit" class="w-full bg-primary text-white py-2 px-4 rounded-lg hover:bg-secondary transition-colors">Add bank account</button>
             </form>
         </div>
 
         <script>
+            // "enter manually" swaps the backend dropdown for a free-text input.
+            const backendToggle = document.getElementById('backend-manual-toggle');
+            if (backendToggle) {
+                backendToggle.addEventListener('click', () => {
+                    const current = document.getElementById('backend').value;
+                    document.getElementById('backend-field').innerHTML =
+                        '<input type="text" name="backend" id="backend" required placeholder="e.g., cragr" class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent" />';
+                    const input = document.getElementById('backend');
+                    input.value = current;
+                    input.focus();
+                });
+            }
+
             document.getElementById('list-accounts').addEventListener('click', async () => {
                 const hint = document.getElementById('list-accounts-hint');
                 const datalist = document.getElementById('woob-accounts');

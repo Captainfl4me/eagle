@@ -38,6 +38,41 @@ class WoobClient
     }
 
     /**
+     * List the woob modules installed on the host (for the backend dropdown).
+     * Best-effort: tries the known subcommand variants, then throws.
+     *
+     * @return array<int, array{name: string, description: string}> sorted by name
+     */
+    public function listModules(): array
+    {
+        $lastError = null;
+        foreach ([['backends', 'list-modules'], ['list-modules'], ['modules']] as $args) {
+            try {
+                $raw = $this->runWoob(array_merge($args, ['-f', 'json']));
+            } catch (WoobException $e) {
+                $lastError = $e;
+
+                continue;
+            }
+
+            $modules = [];
+            foreach ($raw as $entry) {
+                if (is_array($entry) && isset($entry['name']) && is_string($entry['name']) && $entry['name'] !== '') {
+                    $modules[] = [
+                        'name' => $entry['name'],
+                        'description' => isset($entry['description']) && is_string($entry['description']) ? $entry['description'] : '',
+                    ];
+                }
+            }
+            usort($modules, fn (array $a, array $b) => strcasecmp($a['name'], $b['name']));
+
+            return $modules;
+        }
+
+        throw $lastError ?? new WoobException('Could not list woob modules.');
+    }
+
+    /**
      * List the accounts of a woob module (boobank ls -f json).
      *
      * @return array<int, array<string, mixed>> accounts, each with a normalized "account_id" key
@@ -72,15 +107,20 @@ class WoobClient
     }
 
     /**
-     * Run boobank with the given args, optionally inside an isolated temp workdir.
+     * Run boobank with the given args, optionally inside an isolated temp workdir
+     * (only when credentials are given, together with the module/instance for the INI).
      *
      * @param  array<int, string>  $args
      * @return array<int, mixed>
      */
-    private function runWoob(array $args, string $module, ?array $credentials, string $instance): array
+    private function runWoob(array $args, ?string $module = null, ?array $credentials = null, ?string $instance = null): array
     {
-        $this->assertSafeModule($module);
-        $this->assertSafeId($instance, 'instance');
+        if ($module !== null) {
+            $this->assertSafeModule($module);
+        }
+        if ($instance !== null) {
+            $this->assertSafeId($instance, 'instance');
+        }
 
         $workdir = null;
         $env = $this->baseEnv();

@@ -13,6 +13,7 @@
             <a href="{{ url('/') }}" class="hover:underline">Home</a>
             <a href="{{ route('budgets.index') }}" class="hover:underline">Budgets</a>
             <a href="{{ route('transactions.index') }}" class="hover:underline">Transactions</a>
+            <a href="{{ route('bank-accounts.index') }}" class="hover:underline">Bank accounts</a>
             <a href="{{ route('profile') }}" class="hover:underline">Profile</a>
         @else
             <a href="{{ route('login') }}" class="hover:underline">Login</a>

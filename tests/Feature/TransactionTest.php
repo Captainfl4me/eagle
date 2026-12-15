@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\BankAccount;
 use App\Models\Budget;
 use App\Models\BudgetMonth;
 use App\Models\Transaction;
@@ -170,6 +171,134 @@ class TransactionTest extends TestCase
             'date' => '2024-01-15',
             'amount' => 55,
             'description' => 'New',
+        ]);
+    }
+
+    public function test_update_can_recategorize_into_another_own_budget()
+    {
+        $this->actingAs($this->user);
+
+        $transaction = Transaction::create([
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-01-15',
+            'amount' => 42.50,
+        ]);
+
+        $this->patch(route('transactions.update', $transaction->id), [
+            'budget_id' => $this->rent->id,
+            'amount' => 42.50,
+        ])->assertRedirect(route('transactions.index', ['month' => '2024-01']));
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'budget_id' => $this->rent->id,
+            'date' => '2024-01-15',
+        ]);
+    }
+
+    public function test_update_rejects_another_users_budget_as_category()
+    {
+        $otherBudget = Budget::factory()->create(['user_id' => User::factory()->create()->id]);
+        $this->actingAs($this->user);
+
+        $transaction = Transaction::create([
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-01-15',
+            'amount' => 42.50,
+        ]);
+
+        $this->patch(route('transactions.update', $transaction->id), [
+            'budget_id' => $otherBudget->id,
+            'amount' => 42.50,
+        ])->assertSessionHasErrors('budget_id');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'budget_id' => $this->groceries->id,
+        ]);
+    }
+
+    public function test_index_shows_uncategorized_synced_transactions_of_own_bank_account()
+    {
+        $this->actingAs($this->user);
+
+        $bankAccount = BankAccount::factory()->create(['user_id' => $this->user->id]);
+        Transaction::create([
+            'budget_id' => null,
+            'bank_account_id' => $bankAccount->id,
+            'external_id' => 'op1',
+            'date' => '2024-01-15',
+            'amount' => 42.50,
+            'description' => 'Synced bank op',
+        ]);
+
+        $response = $this->get(route('transactions.index', ['month' => '2024-01']));
+
+        $response->assertOk();
+        $response->assertSee('Synced bank op');
+        $response->assertSee('Uncategorized');
+    }
+
+    public function test_index_hides_other_users_uncategorized_transactions()
+    {
+        $other = User::factory()->create();
+        $otherAccount = BankAccount::factory()->create(['user_id' => $other->id]);
+        Transaction::create([
+            'budget_id' => null,
+            'bank_account_id' => $otherAccount->id,
+            'external_id' => 'op9',
+            'date' => '2024-01-15',
+            'amount' => 99,
+            'description' => 'Someone elses bank op',
+        ]);
+        $this->actingAs($this->user);
+
+        $this->get(route('transactions.index', ['month' => '2024-01']))
+            ->assertDontSee('Someone elses bank op');
+    }
+
+    public function test_update_can_categorize_an_uncategorized_transaction()
+    {
+        $this->actingAs($this->user);
+
+        $bankAccount = BankAccount::factory()->create(['user_id' => $this->user->id]);
+        $transaction = Transaction::create([
+            'budget_id' => null,
+            'bank_account_id' => $bankAccount->id,
+            'external_id' => 'op1',
+            'date' => '2024-01-15',
+            'amount' => 42.50,
+        ]);
+
+        $this->patch(route('transactions.update', $transaction->id), [
+            'budget_id' => $this->groceries->id,
+            'amount' => 42.50,
+        ])->assertRedirect(route('transactions.index', ['month' => '2024-01']));
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'budget_id' => $this->groceries->id,
+        ]);
+    }
+
+    public function test_update_can_uncategorize_a_transaction()
+    {
+        $this->actingAs($this->user);
+
+        $transaction = Transaction::create([
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-01-15',
+            'amount' => 42.50,
+        ]);
+
+        $this->patch(route('transactions.update', $transaction->id), [
+            'budget_id' => '',
+            'amount' => 42.50,
+        ])->assertRedirect(route('transactions.index', ['month' => '2024-01']));
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'budget_id' => null,
         ]);
     }
 

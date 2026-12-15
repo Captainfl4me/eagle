@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Models\BankAccount;
-use App\Models\Budget;
 use App\Services\BankSyncService;
 use App\Services\WoobClient;
 use App\Services\WoobException;
@@ -19,7 +18,6 @@ class BankAccountController extends Controller
     public function index()
     {
         $accounts = BankAccount::where('user_id', Auth::id())
-            ->with('defaultBudget')
             ->orderBy('name')
             ->get();
 
@@ -28,12 +26,18 @@ class BankAccountController extends Controller
 
     /**
      * Show the form to add a bank account (entirely UI-driven, no woob CLI needed).
+     * The backend dropdown is fed by the woob modules installed on the host;
+     * when they cannot be listed (woob missing), the form falls back to a text input.
      */
     public function create()
     {
-        $budgets = Budget::where('user_id', Auth::id())->orderBy('name')->get();
+        try {
+            $modules = app(WoobClient::class)->listModules();
+        } catch (WoobException) {
+            $modules = [];
+        }
 
-        return view('bank-accounts.create', compact('budgets'));
+        return view('bank-accounts.create', compact('modules'));
     }
 
     /**
@@ -45,18 +49,10 @@ class BankAccountController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'backend' => ['required', 'string', 'regex:/^[A-Za-z0-9_]+$/'],
             'account_id' => ['required', 'string', 'max:255', 'regex:/^[A-Za-z0-9_.@-]+$/', 'not_regex:/^-/'],
-            'default_budget_id' => ['required', 'integer'],
             'login' => ['nullable', 'string', 'max:255'],
             'password' => ['nullable', 'string', 'max:255'],
             'extra_options' => ['nullable', 'string', 'max:2000'],
         ]);
-
-        $budget = Budget::where('user_id', Auth::id())->find($data['default_budget_id']);
-        if (! $budget) {
-            return redirect()->back()
-                ->withErrors(['default_budget_id' => 'The selected budget is invalid.'])
-                ->withInput();
-        }
 
         $exists = BankAccount::where('user_id', Auth::id())
             ->where('backend', $data['backend'])
@@ -75,7 +71,6 @@ class BankAccountController extends Controller
             'name' => $data['name'],
             'backend' => $data['backend'],
             'account_id' => $data['account_id'],
-            'default_budget_id' => $budget->id,
             // Null when no credentials given: sync then uses the host's woob config.
             'credentials' => $credentials,
         ]);

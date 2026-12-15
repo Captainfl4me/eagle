@@ -18,10 +18,8 @@ class TransactionController extends Controller
         $month = $this->normalizeMonth($request->query('month'));
         [$monthStart, $monthEnd] = $this->monthBounds($month);
 
-        $transactions = Transaction::whereHas('budget', function ($q) {
-            $q->where('user_id', Auth::id());
-        })
-            ->with('budget')
+        $transactions = $this->ownTransactions()
+            ->with(['budget', 'bankAccount'])
             ->whereBetween('date', [$monthStart, $monthEnd])
             ->orderBy('date', 'desc')
             ->orderBy('id', 'desc')
@@ -75,20 +73,31 @@ class TransactionController extends Controller
     }
 
     /**
-     * Update an existing transaction (amount and description only; the date is immutable).
+     * Update an existing transaction (amount, description and budget; the date is immutable).
      */
     public function update(Request $request, $id)
     {
-        $transaction = Transaction::whereHas('budget', function ($q) {
-            $q->where('user_id', Auth::id());
-        })->findOrFail($id);
+        $transaction = $this->ownTransactions()->findOrFail($id);
 
         $data = $request->validate([
+            'budget_id' => ['sometimes', 'nullable', 'integer'],
             'amount' => ['required', 'numeric', 'min:0.01'],
             'description' => ['nullable', 'string', 'max:255'],
         ]);
 
+        // Re-categorization is allowed (including un-categorizing, budget_id null),
+        // but only into one of the user's own budgets.
+        if (array_key_exists('budget_id', $data) && $data['budget_id'] !== null) {
+            $budget = Budget::where('user_id', Auth::id())->find($data['budget_id']);
+            if (! $budget) {
+                return redirect()->route('transactions.index', ['month' => $transaction->date->format('Y-m')])
+                    ->withErrors(['budget_id' => 'The selected budget is invalid.'])
+                    ->withInput();
+            }
+        }
+
         $transaction->update([
+            'budget_id' => array_key_exists('budget_id', $data) ? $data['budget_id'] : $transaction->budget_id,
             'amount' => $data['amount'],
             'description' => $data['description'] ?? null,
         ]);
@@ -102,15 +111,28 @@ class TransactionController extends Controller
      */
     public function destroy($id)
     {
-        $transaction = Transaction::whereHas('budget', function ($q) {
-            $q->where('user_id', Auth::id());
-        })->findOrFail($id);
+        $transaction = $this->ownTransactions()->findOrFail($id);
 
         $month = $transaction->date->format('Y-m');
         $transaction->delete();
 
         return redirect()->route('transactions.index', ['month' => $month])
             ->with('status', 'Transaction deleted.');
+    }
+
+    /**
+     * Transactions owned by the authenticated user: either categorized into one of
+     * their budgets, or synced from one of their bank accounts (uncategorized).
+     */
+    private function ownTransactions()
+    {
+        return Transaction::where(function ($q) {
+            $q->whereHas('budget', function ($b) {
+                $b->where('user_id', Auth::id());
+            })->orWhereHas('bankAccount', function ($a) {
+                $a->where('user_id', Auth::id());
+            });
+        });
     }
 
     /**

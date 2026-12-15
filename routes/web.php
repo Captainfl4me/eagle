@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\BankAccountController;
 use App\Http\Controllers\BudgetController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\LoginController;
@@ -53,4 +54,13 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/transactions', [TransactionController::class, 'store'])->name('transactions.store');
     Route::patch('/transactions/{transaction}', [TransactionController::class, 'update'])->name('transactions.update');
     Route::delete('/transactions/{transaction}', [TransactionController::class, 'destroy'])->name('transactions.destroy');
+
+    // Bank account routes (protected by auth; sync/account listing are throttled
+    // because they shell out to woob and hit external bank sites)
+    Route::get('/bank-accounts', [BankAccountController::class, 'index'])->name('bank-accounts.index');
+    Route::get('/bank-accounts/create', [BankAccountController::class, 'create'])->name('bank-accounts.create');
+    Route::post('/bank-accounts', [BankAccountController::class, 'store'])->name('bank-accounts.store');
+    Route::post('/bank-accounts/accounts', [BankAccountController::class, 'accounts'])->name('bank-accounts.accounts')->middleware('throttle:bank-sync');
+    Route::post('/bank-accounts/{id}/sync', [BankAccountController::class, 'sync'])->name('bank-accounts.sync')->middleware('throttle:bank-sync');
+    Route::delete('/bank-accounts/{id}', [BankAccountController::class, 'destroy'])->name('bank-accounts.destroy');
 });

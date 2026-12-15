@@ -35,4 +35,20 @@ return [
         ],
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | woob (bank account sync)
+    |--------------------------------------------------------------------------
+    |
+    | The app shells out to the woob "boobank" CLI to sync bank accounts.
+    | Requires woob installed on the host (pip install woob / apt install
+    | weboob) — modules only, credentials stay encrypted in the database.
+    |
+    */
+    'woob' => [
+        'binary' => env('WOOB_BINARY', 'boobank'),
+        'timeout' => (int) env('WOOB_TIMEOUT', 60),
+        'max_output' => (int) env('WOOB_MAX_OUTPUT', 5 * 1024 * 1024),
+    ],
+
 ];

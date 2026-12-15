@@ -3,7 +3,6 @@
 namespace Database\Factories;
 
 use App\Models\BankAccount;
-use App\Models\Budget;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -21,7 +20,6 @@ class BankAccountFactory extends Factory
             'name' => $this->faker->words(2, true),
             'backend' => 'cragr',
             'account_id' => (string) $this->faker->numerify('###########'),
-            'default_budget_id' => Budget::factory(),
             'credentials' => ['login' => 'jane', 'password' => 's3cret'],
             'last_synced_at' => null,
         ];

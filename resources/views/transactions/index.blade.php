@@ -83,16 +83,33 @@
                             <div class="flex flex-wrap justify-between items-center gap-2">
                                 <div class="min-w-0">
                                     <p class="font-medium">
-                                        {{ $t->budget->name }}
+                                        {{ $t->budget?->name ?? 'Uncategorized' }}
                                         <span class="text-muted font-normal">· {{ $t->date->format('M j, Y') }}</span>
+                                        @if ($t->bank_account_id)
+                                            <span class="text-xs px-1.5 py-0.5 rounded bg-surface-alt border border-line text-muted align-middle">synced</span>
+                                        @endif
                                     </p>
-                                    <p class="text-sm text-muted">${{ number_format($t->amount, 2) }}@if ($t->description) · {{ $t->description }} @endif</p>
+                                    <p class="text-sm text-muted">
+                                        @if ($t->is_credit)
+                                            <span class="text-green-600 dark:text-green-400">+${{ number_format($t->amount, 2) }}</span>
+                                        @else
+                                            −${{ number_format($t->amount, 2) }}
+                                        @endif
+                                        @if ($t->description) · {{ $t->description }} @endif
+                                    </p>
                                 </div>
                             </div>
                             <form method="POST" action="{{ route('transactions.update', $t->id) }}" class="flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-line">
                                 @csrf
                                 @method('PATCH')
                                 <span class="sr-only">Edit transaction</span>
+                                <select name="budget_id" aria-label="Budget"
+                                        class="rounded-md border border-line bg-surface text-text shadow-sm text-sm">
+                                    <option value="" @selected($t->budget_id === null)>Uncategorized</option>
+                                    @foreach ($budgets as $budget)
+                                        <option value="{{ $budget->id }}" @selected($t->budget_id == $budget->id)>{{ $budget->name }}</option>
+                                    @endforeach
+                                </select>
                                 <input type="number" step="0.01" min="0.01" name="amount" value="{{ old('amount', number_format((float) $t->amount, 2, '.', '')) }}" required
                                        aria-label="Amount"
                                        class="rounded-md border border-line bg-surface text-text shadow-sm text-sm w-24" />

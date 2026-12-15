@@ -9,6 +9,8 @@ Eagle is a Laravel 13 personal budget management web app. Users register, log in
 - **Budgets**: create budgets with a starting month (`date`) and `start_amount` (initial envelope balance); list, view, and delete budgets; record budgeted/realized amounts per month (pre-filled with the previous month's budgeted value).
 - **Reallocations / borrowing**: move money between budgets of the same user, persisted as a month-specific ledger (`reallocations`), with a computed per-month envelope and aggregate net-borrowed metric.
 - **Dashboard**: summary view for authenticated users at `/`, including the envelope-positivity alert banner.
+- **Transactions**: monthly transaction list at `/transactions` (manual add/edit/delete, purely informative).
+- **Bank sync (optional)**: register bank accounts at `/bank-accounts` (backend picked from a dropdown of the woob modules installed on the host) and sync them via [woob](https://woob.dev) (`boobank`) — imported transactions are deduplicated and arrive uncategorized, ready to be categorized on `/transactions`. Requires woob installed on the host (`pip install woob` / `apt install weboob`, no credentials needed there); configure with `WOOB_BINARY` / `WOOB_TIMEOUT`. Credentials entered in the UI are stored encrypted and used only inside an isolated per-sync woob workdir. Also syncable from cron: `php artisan bank:sync`.
 - **UI**: Blade templates styled with Tailwind CSS 4 (custom theme tokens in `resources/css/app.css`, Instrument Sans font).
 
 ## Getting Started

@@ -55,6 +55,12 @@ class McpTokenTest extends TestCase
         $this->assertSame('full', $token->scope);
         $this->assertSame(hash('sha256', $plain), $token->token_hash);
 
+        // The plain token is displayed on the first profile load after
+        // creation (flash data) but never again afterwards. Checked before
+        // any other request, which would age the flash data out.
+        $this->actingAs($this->user)->get(route('profile'))->assertSee($plain);
+        $this->actingAs($this->user)->get(route('profile'))->assertDontSee($plain);
+
         // The plain token actually authenticates against the MCP endpoint.
         $mcp = $this->postJson('/mcp', [
             'jsonrpc' => '2.0',
@@ -62,11 +68,6 @@ class McpTokenTest extends TestCase
             'method' => 'tools/list',
         ], ['Authorization' => 'Bearer '.$plain]);
         $mcp->assertOk();
-
-        // The plain token is displayed on the first profile load after
-        // creation (flash data) but never again afterwards.
-        $this->actingAs($this->user)->get(route('profile'))->assertSee($plain);
-        $this->actingAs($this->user)->get(route('profile'))->assertDontSee($plain);
     }
 
     public function test_create_token_validates_input()

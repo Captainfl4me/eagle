@@ -52,7 +52,7 @@
                                         @csrf
                                         <button type="submit" class="inline-block px-3 py-1 rounded-md bg-primary text-white text-sm font-medium hover:opacity-90">Sync now</button>
                                     </form>
-                                    <form method="POST" action="{{ route('bank-accounts.destroy', $account->id) }}" onsubmit="return confirm('Remove this bank account? Synced transactions are kept.');">
+                                    <form method="POST" action="{{ route('bank-accounts.destroy', $account->id) }}" data-confirm="Remove this bank account? Synced transactions are kept.">
                                         @csrf
                                         @method('DELETE')
                                         <button type="submit" class="inline-block px-2 py-1 select-none text-sm text-red-600 dark:text-red-400 hover:underline">Remove</button>

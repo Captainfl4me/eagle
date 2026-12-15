@@ -94,7 +94,10 @@
                                    class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent" />
                             <datalist id="woob-accounts"></datalist>
                         </div>
-                        <button type="button" id="list-accounts" class="px-3 py-2 rounded-lg border border-line bg-surface hover:bg-surface-alt text-sm">List accounts</button>
+                        <button type="button" id="list-accounts"
+                            data-url="{{ route('bank-accounts.accounts') }}"
+                            data-csrf="{{ csrf_token() }}"
+                            class="px-3 py-2 rounded-lg border border-line bg-surface hover:bg-surface-alt text-sm">List accounts</button>
                     </div>
                     <p class="mt-1 text-xs text-muted" id="list-accounts-hint">Pick your account from your bank's list, or type the id manually.</p>
                 </div>
@@ -105,59 +108,6 @@
             </form>
         </div>
 
-        <script>
-            // "enter manually" swaps the backend dropdown for a free-text input.
-            const backendToggle = document.getElementById('backend-manual-toggle');
-            if (backendToggle) {
-                backendToggle.addEventListener('click', () => {
-                    const current = document.getElementById('backend').value;
-                    document.getElementById('backend-field').innerHTML =
-                        '<input type="text" name="backend" id="backend" required placeholder="e.g., cragr" class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent" />';
-                    const input = document.getElementById('backend');
-                    input.value = current;
-                    input.focus();
-                });
-            }
-
-            document.getElementById('list-accounts').addEventListener('click', async () => {
-                const hint = document.getElementById('list-accounts-hint');
-                const datalist = document.getElementById('woob-accounts');
-                hint.textContent = 'Contacting your bank via woob…';
-                try {
-                    const res = await fetch('{{ route('bank-accounts.accounts') }}', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            'Accept': 'application/json',
-                            'X-CSRF-TOKEN': '{{ csrf_token() }}',
-                        },
-                        body: JSON.stringify({
-                            backend: document.getElementById('backend').value,
-                            login: document.getElementById('login').value,
-                            password: document.getElementById('password').value,
-                            extra_options: document.getElementById('extra_options').value,
-                        }),
-                    });
-                    const data = await res.json();
-                    if (!res.ok || data.error) {
-                        hint.textContent = 'Could not list accounts: ' + (data.error || res.statusText);
-                        return;
-                    }
-                    datalist.innerHTML = '';
-                    for (const account of data.accounts) {
-                        const option = document.createElement('option');
-                        option.value = account.account_id || account.id || '';
-                        option.label = [account.label, account.balance !== undefined ? account.balance + ' ' + (account.currency || '') : null]
-                            .filter(Boolean).join(' — ');
-                        datalist.appendChild(option);
-                    }
-                    hint.textContent = data.accounts.length
-                        ? data.accounts.length + ' account(s) found — pick one or type the id manually.'
-                        : 'No accounts returned by this backend — type the id manually.';
-                } catch (e) {
-                    hint.textContent = 'Could not list accounts: ' + e.message;
-                }
-            });
-        </script>
+        <script src="{{ asset('js/bank-accounts-create.js') }}" defer></script>
     </body>
 </html>

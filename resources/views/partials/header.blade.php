@@ -20,4 +20,11 @@
             <a href="{{ route('register') }}" class="hover:underline">Register</a>
         @endauth
     </nav>
+
+    {{--
+        CSP-safe confirm dialogs: the Content-Security-Policy (script-src 'self')
+        blocks inline event handlers, so forms use data-confirm="..." and this
+        external script shows the confirmation before submitting.
+    --}}
+    <script src="{{ asset('js/confirm.js') }}" defer></script>
 </header>

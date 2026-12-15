@@ -180,7 +180,7 @@
                                                class="rounded-md border border-line bg-surface text-text shadow-sm text-sm w-24" />
                                         <button type="submit" class="text-sm text-primary hover:underline">Save</button>
                                     </form>
-                                    <form method="POST" action="{{ route('reallocations.destroy', [$budget->id, $r->id]) }}" onsubmit="return confirm('Delete this reallocation?');">
+                                    <form method="POST" action="{{ route('reallocations.destroy', [$budget->id, $r->id]) }}" data-confirm="Delete this reallocation?">
                                         @csrf
                                         @method('DELETE')
                                         <button type="submit" class="text-sm text-red-600 dark:text-red-400 hover:underline">Delete</button>
@@ -193,7 +193,7 @@
             @endif
 
             <!-- Delete budget button with confirmation -->
-            <form method="POST" action="{{ route('budgets.destroy', $budget) }}" onsubmit="return confirm('Are you sure you want to delete this budget and all its data?');">
+            <form method="POST" action="{{ route('budgets.destroy', $budget) }}" data-confirm="Are you sure you want to delete this budget and all its data?">
                 @csrf
                 @method('DELETE')
                 <button type="submit" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-2 px-4 rounded transition-colors">

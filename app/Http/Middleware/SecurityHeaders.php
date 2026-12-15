@@ -15,7 +15,9 @@ use Symfony\Component\HttpFoundation\Response;
  *   (welcome.blade.php) sets an inline style attribute (conic-gradient pie).
  *   Moving that rule into resources/css/app.css would let us drop
  *   'unsafe-inline' and tighten the policy. There are no inline <script>
- *   tags in the codebase, so `script-src 'self'` stays strict.
+ *   tags or inline event handlers in the codebase — page JS lives in
+ *   public/js/*.js files loaded with <script src>, so `script-src 'self'`
+ *   stays strict (InlineJavascriptTest guards this).
  * - `https://fonts.bunny.net` is whitelisted for styles and fonts because
  *   the layout loads Instrument Sans from it.
  */

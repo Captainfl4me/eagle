@@ -40,10 +40,14 @@ class SyncBankAccount implements ShouldQueue
             return;
         }
 
-        $account->update(['sync_status' => 'running', 'sync_result' => null]);
+        $account->update(['sync_status' => 'running', 'sync_result' => 'contacting your bank…']);
 
         try {
-            $result = $service->syncAccount($account);
+            $result = $service->syncAccount($account, function (int $treated, int $total) use ($account) {
+                // Throttled by the service — this is what the profile page's
+                // progress polling displays live ("12/45 operations").
+                $account->update(['sync_result' => "{$treated}/{$total} operations"]);
+            });
             $account->update([
                 'sync_status' => 'done',
                 'sync_result' => "imported {$result['imported']}, already known {$result['skipped']} (of {$result['total']})",

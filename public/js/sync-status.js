@@ -24,7 +24,9 @@ document.addEventListener('DOMContentLoaded', () => {
             return '<span class="sync-chip">queued…</span>';
         }
         if (account.status === 'running') {
-            return '<span class="sync-chip"><span class="sync-progress" aria-hidden="true"></span> Syncing…</span>';
+            return '<span class="sync-chip"><span class="sync-progress" aria-hidden="true"></span> Syncing…'
+                + (account.result ? ' ' + escapeHtml(account.result) : '')
+                + '</span>';
         }
         if (account.status === 'done') {
             return '<span class="sync-chip sync-chip-done">synced ' + escapeHtml(account.synced_at) + '</span>'

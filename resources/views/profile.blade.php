@@ -133,7 +133,7 @@
                                         @if ($account->sync_status === 'failed')
                                             <span class="sync-chip sync-chip-failed">{{ $account->sync_result }}</span>
                                         @elseif ($account->sync_status === 'running')
-                                            <span class="sync-chip"><span class="sync-progress" aria-hidden="true"></span> Syncing…</span>
+                                            <span class="sync-chip"><span class="sync-progress" aria-hidden="true"></span> Syncing… @if ($account->sync_result) {{ $account->sync_result }} @endif</span>
                                         @elseif ($account->sync_status === 'queued')
                                             <span class="sync-chip">queued…</span>
                                         @elseif ($account->sync_status === 'done')

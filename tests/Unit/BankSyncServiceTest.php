@@ -155,6 +155,56 @@ class BankSyncServiceTest extends TestCase
         $this->assertSame(2, Transaction::count());
     }
 
+    public function test_progress_callback_reports_treated_operations_live()
+    {
+        $account = $this->account();
+        $ops = [];
+        for ($i = 1; $i <= 12; $i++) {
+            $ops[] = ['id' => "op$i", 'date' => '2026-01-'.str_pad((string) $i, 2, '0', STR_PAD_LEFT), 'amount' => -1, 'label' => "op $i"];
+        }
+        $service = $this->service($ops);
+
+        $calls = [];
+        $result = $service->syncAccount($account, function (int $treated, int $total) use (&$calls) {
+            $calls[] = [$treated, $total];
+        });
+
+        $this->assertSame(['imported' => 12, 'skipped' => 0, 'total' => 12], $result);
+        // Throttled: first operation, every 5th, and the last — all with the total.
+        $this->assertSame(1, $calls[0][0]);
+        $this->assertContains([5, 12], $calls);
+        $this->assertContains([10, 12], $calls);
+        $this->assertSame([12, 12], end($calls));
+        $this->assertTrue(collect($calls)->every(fn (array $c) => $c[1] === 12));
+    }
+
+    public function test_progress_callback_counts_skipped_operations_as_treated()
+    {
+        $account = $this->account(['sync_since' => '2026-01-10']);
+        $service = $this->service([
+            ['id' => 'old', 'date' => '2026-01-01', 'amount' => -10, 'label' => 'Old'],
+            ['id' => 'new', 'date' => '2026-01-15', 'amount' => -20, 'label' => 'New'],
+        ]);
+
+        $calls = [];
+        $service->syncAccount($account, function (int $treated, int $total) use (&$calls) {
+            $calls[] = [$treated, $total];
+        });
+
+        $this->assertSame([1, 2], $calls[0]);
+        $this->assertSame([2, 2], end($calls));
+    }
+
+    public function test_sync_without_progress_callback_works_unchanged()
+    {
+        $account = $this->account();
+        $service = $this->service([['id' => 'op1', 'date' => '2026-01-05', 'amount' => -10, 'label' => 'A']]);
+
+        $result = $service->syncAccount($account);
+
+        $this->assertSame(['imported' => 1, 'skipped' => 0, 'total' => 1], $result);
+    }
+
     public function test_sync_does_not_touch_budget_months()
     {
         $account = $this->account();

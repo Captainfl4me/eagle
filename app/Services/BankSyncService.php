@@ -22,15 +22,20 @@ class BankSyncService
     /**
      * Sync one bank account.
      *
+     * @param  callable|null  $progress  optional fn(int $treated, int $total) — throttled
+     *                                   live progress of the import loop (woob's own
+     *                                   fetch happens before it and can't be counted)
      * @return array{imported: int, skipped: int, total: int}
      */
-    public function syncAccount(BankAccount $account): array
+    public function syncAccount(BankAccount $account, ?callable $progress = null): array
     {
         $instance = 'eagle'.$account->id;
         $ops = $this->woob->history($account->account_id, $account->backend, $account->credentials, $instance);
 
         $imported = 0;
         $skipped = 0;
+        $total = count($ops);
+        $treated = 0;
 
         foreach ($ops as $op) {
             $date = $op['date'] ?? $op['rdate'] ?? $op['vdate'] ?? null;
@@ -39,6 +44,7 @@ class BankSyncService
             // Skip operations we cannot place in time or without an amount.
             if (! is_string($date) || ! preg_match('/^\d{4}-\d{2}-\d{2}/', $date) || $rawAmount == 0.0) {
                 $skipped++;
+                $this->reportProgress($progress, ++$treated, $total);
 
                 continue;
             }
@@ -49,6 +55,8 @@ class BankSyncService
             // start date chosen when the account was added.
             if ($account->sync_since !== null && $date < $account->sync_since->format('Y-m-d')) {
                 $skipped++;
+                $this->reportProgress($progress, ++$treated, $total);
+
                 continue;
             }
 
@@ -72,11 +80,26 @@ class BankSyncService
             );
 
             $transaction->wasRecentlyCreated ? $imported++ : $skipped++;
+            $this->reportProgress($progress, ++$treated, $total);
         }
 
         $account->update(['last_synced_at' => now()]);
 
-        return ['imported' => $imported, 'skipped' => $skipped, 'total' => count($ops)];
+        return ['imported' => $imported, 'skipped' => $skipped, 'total' => $total];
+    }
+
+    /**
+     * Throttled progress reporting: the first operation, every 5th, and the last.
+     */
+    private function reportProgress(?callable $progress, int $treated, int $total): void
+    {
+        if ($progress === null || $total < 1) {
+            return;
+        }
+
+        if ($treated === 1 || $treated % 5 === 0 || $treated === $total) {
+            $progress($treated, $total);
+        }
     }
 
     /**

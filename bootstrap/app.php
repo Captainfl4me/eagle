@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AuthenticateMcpToken;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -31,6 +32,16 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Defensive HTTP security headers on every response (CSP, X-Frame-Options, ...).
         $middleware->append(SecurityHeaders::class);
+
+        // Bearer-token authentication for the built-in MCP server endpoint.
+        $middleware->alias([
+            'mcp.token' => AuthenticateMcpToken::class,
+        ]);
+
+        // MCP clients authenticate with a bearer token and cannot send a CSRF
+        // token, so the /mcp endpoint is exempt from CSRF verification (it is
+        // protected by AuthenticateMcpToken instead).
+        $middleware->validateCsrfTokens(except: ['mcp']);
     })
     ->booted(function (Application $app): void {
         // Behind a TLS-terminating proxy, generated URLs (links, assets,

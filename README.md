@@ -10,6 +10,30 @@ Eagle is a Laravel 13 personal budget management web app. Users register, log in
 - **Reallocations / borrowing**: move money between budgets of the same user, persisted as a month-specific ledger (`reallocations`), with a computed per-month envelope and aggregate net-borrowed metric.
 - **Dashboard**: summary view for authenticated users at `/`, including the envelope-positivity alert banner.
 - **UI**: Blade templates styled with Tailwind CSS 4 (custom theme tokens in `resources/css/app.css`, Instrument Sans font).
+- **MCP server**: a built-in [Model Context Protocol](https://modelcontextprotocol.io) server at `POST /mcp` lets each user connect an AI agent to their account with a personal token (see below).
+
+## Connecting an agent (MCP)
+
+Eagle ships a built-in MCP server so an AI agent can read (and, with permission, edit) your budgets on your behalf.
+
+1. On the **Profile** page, create an MCP token with a permission:
+   - **Read-only**: the agent can list budgets, months, transactions and reallocations.
+   - **Full control**: the agent can also create/update budgets, months, transactions and reallocations, and delete them.
+2. Copy the token shown once at creation (it is stored hashed and never displayed again). You can change a token's permission or revoke it at any time on the same page.
+3. Point your agent at the endpoint with the token as a bearer token:
+
+```json
+{
+  "mcpServers": {
+    "eagle": {
+      "url": "https://your-eagle-host/mcp",
+      "headers": { "Authorization": "Bearer eagle_..." }
+    }
+  }
+}
+```
+
+The endpoint speaks stateless JSON-RPC 2.0 (Streamable HTTP transport, `application/json` responses) and exposes the tools `list_budgets`, `get_budget`, `list_transactions`, `list_reallocations` (read-only) plus `create_budget`, `update_budget_month`, `create_transaction`, `delete_transaction`, `create_reallocation`, `delete_budget` (full control). All tools are scoped to the token owner's data.
 
 ## Getting Started
 

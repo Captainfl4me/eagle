@@ -13,6 +13,7 @@ class ProfileController extends Controller
     {
         return view('profile', [
             'user' => Auth::user(),
+            'mcpTokens' => Auth::user()->mcpTokens()->latest()->get(),
         ]);
     }
 

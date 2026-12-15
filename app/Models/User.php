@@ -26,6 +26,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Get the MCP tokens owned by the user.
+     */
+    public function mcpTokens()
+    {
+        return $this->hasMany(McpToken::class);
+    }
+
+    /**
      * The attributes that should be cast.
      */
     protected function casts(): array

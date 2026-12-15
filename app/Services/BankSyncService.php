@@ -44,6 +44,14 @@ class BankSyncService
             }
 
             $date = substr($date, 0, 10);
+
+            // "Import transactions since": ignore operations older than the
+            // start date chosen when the account was added.
+            if ($account->sync_since !== null && $date < $account->sync_since->format('Y-m-d')) {
+                $skipped++;
+                continue;
+            }
+
             $amount = round(abs($rawAmount), 2);
             $label = $op['label'] ?? $op['raw'] ?? null;
             $externalId = isset($op['id']) && (string) $op['id'] !== ''

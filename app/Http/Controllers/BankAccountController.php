@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Jobs\SyncBankAccount;
 use App\Models\BankAccount;
 use App\Services\BankSyncService;
 use App\Services\WoobClient;
@@ -13,15 +14,24 @@ use Illuminate\Validation\ValidationException;
 class BankAccountController extends Controller
 {
     /**
-     * List the authenticated user's bank accounts.
+     * JSON progress feed for the profile page polling: one entry per owned account.
      */
-    public function index()
+    public function statuses()
     {
         $accounts = BankAccount::where('user_id', Auth::id())
-            ->orderBy('name')
+            ->orderBy('id')
             ->get();
 
-        return view('bank-accounts.index', compact('accounts'));
+        return response()->json([
+            'accounts' => $accounts->map(function (BankAccount $account) {
+                return [
+                    'id' => $account->id,
+                    'status' => $account->sync_status,
+                    'result' => $account->sync_result,
+                    'synced_at' => $account->last_synced_at?->format('M j, Y H:i'),
+                ];
+            }),
+        ]);
     }
 
     /**
@@ -53,6 +63,8 @@ class BankAccountController extends Controller
             'login' => ['nullable', 'string', 'max:255'],
             'password' => ['nullable', 'string', 'max:255'],
             'extra_options' => ['nullable', 'string', 'max:2000'],
+            // Only import woob operations from this date on (empty = whole history).
+            'sync_since' => ['nullable', 'date_format:Y-m-d'],
         ]);
 
         // Decode and validate the selection into account_id => name pairs.
@@ -102,6 +114,7 @@ class BankAccountController extends Controller
                 'account_id' => $accountId,
                 // Null when no credentials given: sync then uses the host's woob config.
                 'credentials' => $credentials,
+                'sync_since' => $data['sync_since'] ?? null,
             ]);
             $created++;
         }
@@ -117,7 +130,7 @@ class BankAccountController extends Controller
             $status .= " {$skipped} already registered.";
         }
 
-        return redirect()->route('bank-accounts.index')->with('status', $status);
+        return redirect()->route('profile')->with('status', $status);
     }
 
     /**
@@ -143,7 +156,7 @@ class BankAccountController extends Controller
 
         $account->update(['name' => $data['name']]);
 
-        return redirect()->route('bank-accounts.index')
+        return redirect()->route('profile')
             ->with('status', 'Bank account renamed.');
     }
 
@@ -155,26 +168,23 @@ class BankAccountController extends Controller
         $account = BankAccount::where('user_id', Auth::id())->findOrFail($id);
         $account->delete();
 
-        return redirect()->route('bank-accounts.index')
+        return redirect()->route('profile')
             ->with('status', 'Bank account removed.');
     }
 
     /**
-     * Sync one bank account now (UI button).
+     * Queue a sync of one bank account; the job updates sync_status/sync_result
+     * and the profile page polls the progress live.
      */
     public function sync($id)
     {
         $account = BankAccount::where('user_id', Auth::id())->findOrFail($id);
 
-        try {
-            $result = app(BankSyncService::class)->syncAccount($account);
-        } catch (WoobException $e) {
-            return redirect()->route('bank-accounts.index')
-                ->withErrors(['sync' => $e->getMessage()]);
-        }
+        $account->update(['sync_status' => 'queued', 'sync_result' => null]);
+        SyncBankAccount::dispatch($account->id);
 
-        return redirect()->route('bank-accounts.index')
-            ->with('status', "Sync complete: {$result['imported']} imported, {$result['skipped']} already known (of {$result['total']}).");
+        return redirect()->route('profile')
+            ->with('status', "Sync queued for “{$account->name}”.");
     }
 
     /**

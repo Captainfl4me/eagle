@@ -55,9 +55,9 @@ Route::middleware(['auth'])->group(function () {
     Route::patch('/transactions/{transaction}', [TransactionController::class, 'update'])->name('transactions.update');
     Route::delete('/transactions/{transaction}', [TransactionController::class, 'destroy'])->name('transactions.destroy');
 
-    // Bank account routes (protected by auth; sync/account listing are throttled
-    // because they shell out to woob and hit external bank sites)
-    Route::get('/bank-accounts', [BankAccountController::class, 'index'])->name('bank-accounts.index');
+    // Bank account routes (protected by auth; the list lives on the profile page).
+    // Sync + account listing are throttled: they shell out to woob and hit external bank sites.
+    Route::get('/bank-accounts/statuses', [BankAccountController::class, 'statuses'])->name('bank-accounts.statuses');
     Route::get('/bank-accounts/create', [BankAccountController::class, 'create'])->name('bank-accounts.create');
     Route::post('/bank-accounts', [BankAccountController::class, 'store'])->name('bank-accounts.store');
     Route::post('/bank-accounts/accounts', [BankAccountController::class, 'accounts'])->name('bank-accounts.accounts')->middleware('throttle:bank-sync');

@@ -7,8 +7,11 @@ use App\Models\Transaction;
 use App\Models\User;
 use App\Services\WoobClient;
 use App\Services\WoobException;
+use App\Jobs\SyncBankAccount;
+use App\Services\BankSyncService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Tests\Support\FakeWoobClient;
 use Tests\TestCase;
 
@@ -38,7 +41,7 @@ class BankAccountTest extends TestCase
 
     public function test_bank_account_pages_require_authentication()
     {
-        $this->get(route('bank-accounts.index'))->assertRedirect(route('login'));
+        $this->get(route('bank-accounts.statuses'))->assertRedirect(route('login'));
         $this->get(route('bank-accounts.create'))->assertRedirect(route('login'));
         $this->get(route('bank-accounts.edit', 1))->assertRedirect(route('login'));
         $this->post(route('bank-accounts.store'), [])->assertRedirect(route('login'));
@@ -46,17 +49,19 @@ class BankAccountTest extends TestCase
         $this->post(route('bank-accounts.accounts'), [])->assertRedirect(route('login'));
     }
 
-    public function test_index_lists_only_the_users_own_accounts()
+    public function test_profile_page_lists_only_the_users_own_bank_accounts()
     {
         $other = User::factory()->create();
         BankAccount::factory()->create(['user_id' => $this->user->id, 'name' => 'My checking']);
         BankAccount::factory()->create(['user_id' => $other->id, 'name' => 'Other secret account']);
 
-        $response = $this->actingAs($this->user)->get(route('bank-accounts.index'));
+        $response = $this->actingAs($this->user)->get(route('profile'));
 
         $response->assertOk();
+        $response->assertSee('Bank accounts', false);
         $response->assertSee('My checking');
         $response->assertDontSee('Other secret account');
+        $response->assertSee('js/sync-status.js', false);
     }
 
     public function test_create_page_shows_backend_dropdown_with_installed_modules()
@@ -78,6 +83,8 @@ class BankAccountTest extends TestCase
         $response->assertSee('Advanced — extra module options', false);
         $response->assertSee('<details id="advanced-options">', false);
         $response->assertSee('js/bank-accounts.js', false);
+        // "Import transactions since" picker.
+        $response->assertSee('name="sync_since"', false);
         // Affordances: ui.css loaded, pointer-cursor class on the interactive elements
         // (enter manually, Advanced summary, Check connection, enter id manually, Add bank account).
         $response->assertSee('css/ui.css', false);
@@ -124,7 +131,7 @@ class BankAccountTest extends TestCase
             'extra_options' => "website = https://bank.example\n# comment\n",
         ]));
 
-        $response->assertRedirect(route('bank-accounts.index'));
+        $response->assertRedirect(route('profile'));
         $account = BankAccount::sole();
         $this->assertSame($this->user->id, $account->user_id);
         $this->assertSame('cragr', $account->backend);
@@ -155,7 +162,7 @@ class BankAccountTest extends TestCase
             ]),
         ]));
 
-        $response->assertRedirect(route('bank-accounts.index'));
+        $response->assertRedirect(route('profile'));
         $response->assertSessionHas('status');
         $this->assertStringContainsString('Added 3 bank accounts', session('status'));
 
@@ -169,7 +176,7 @@ class BankAccountTest extends TestCase
     {
         $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
             'login' => '', 'password' => '', 'extra_options' => '',
-        ]))->assertRedirect(route('bank-accounts.index'));
+        ]))->assertRedirect(route('profile'));
 
         $this->assertNull(BankAccount::sole()->credentials);
     }
@@ -197,6 +204,22 @@ class BankAccountTest extends TestCase
         $this->assertSame(1, BankAccount::count());
     }
 
+    public function test_store_accepts_an_import_since_date()
+    {
+        $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
+            'sync_since' => '2026-01-01',
+        ]))->assertRedirect(route('profile'));
+
+        $account = BankAccount::sole();
+        $this->assertSame('2026-01-01', $account->sync_since->format('Y-m-d'));
+
+        // Invalid date rejected.
+        $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
+            'account_selection' => json_encode([['id' => '999', 'label' => 'x']]),
+            'sync_since' => 'not-a-date',
+        ]))->assertSessionHasErrors('sync_since');
+    }
+
     public function test_rename_is_owner_scoped()
     {
         $account = BankAccount::factory()->create(['user_id' => $this->user->id, 'name' => 'Old label']);
@@ -209,7 +232,7 @@ class BankAccountTest extends TestCase
             ->assertOk()
             ->assertSee('Old label');
         $this->actingAs($this->user)->patch(route('bank-accounts.update', $account->id), ['name' => 'New label'])
-            ->assertRedirect(route('bank-accounts.index'));
+            ->assertRedirect(route('profile'));
         $this->assertSame('New label', $account->fresh()->name);
 
         $this->actingAs($this->user)->patch(route('bank-accounts.update', $account->id), ['name' => ''])
@@ -224,49 +247,112 @@ class BankAccountTest extends TestCase
 
         $this->actingAs($this->user)->delete(route('bank-accounts.destroy', $otherAccount->id))->assertNotFound();
         $this->actingAs($this->user)->delete(route('bank-accounts.destroy', $account->id))
-            ->assertRedirect(route('bank-accounts.index'));
+            ->assertRedirect(route('profile'));
 
         $this->assertDatabaseMissing('bank_accounts', ['id' => $account->id]);
         $this->assertDatabaseHas('bank_accounts', ['id' => $otherAccount->id]);
     }
 
-    public function test_sync_endpoint_imports_transactions_uncategorized_with_faked_woob()
+    public function test_sync_endpoint_queues_the_job_and_sets_progress_status()
     {
-        $fake = new FakeWoobClient([
-            ['id' => 'op1', 'date' => '2026-01-05', 'amount' => -42.50, 'label' => 'GROCERY STORE'],
-        ]);
-        $this->app->instance(WoobClient::class, $fake);
+        Queue::fake();
 
         $account = BankAccount::factory()->create(['user_id' => $this->user->id]);
 
         $response = $this->actingAs($this->user)->post(route('bank-accounts.sync', $account->id));
 
-        $response->assertRedirect(route('bank-accounts.index'));
+        $response->assertRedirect(route('profile'));
         $response->assertSessionHas('status');
-        $this->assertStringContainsString('1 imported', session('status'));
+        Queue::assertPushed(SyncBankAccount::class, fn (SyncBankAccount $job) => $job->accountId === $account->id);
+        $this->assertSame('queued', $account->fresh()->sync_status);
 
-        $transaction = Transaction::sole();
-        $this->assertSame($account->id, $transaction->bank_account_id);
-        $this->assertSame('op1', $transaction->external_id);
-        $this->assertSame('42.50', $transaction->amount);
-        $this->assertNull($transaction->budget_id); // uncategorized until the user categorizes it
-        $this->assertNotNull($account->fresh()->last_synced_at);
+        // Nothing imported synchronously: the worker does it.
+        $this->assertDatabaseCount('transactions', 0);
     }
 
-    public function test_sync_is_owner_scoped_and_surfaces_woob_errors()
+    public function test_sync_endpoint_is_owner_scoped()
     {
+        Queue::fake();
         $otherAccount = BankAccount::factory()->create(['user_id' => User::factory()->create()->id]);
+
         $this->actingAs($this->user)->post(route('bank-accounts.sync', $otherAccount->id))->assertNotFound();
 
-        $fake = new FakeWoobClient;
+        Queue::assertNotPushed(SyncBankAccount::class);
+    }
+
+    public function test_sync_job_imports_transactions_and_reports_done()
+    {
+        $fake = new FakeWoobClient([
+            ['id' => 'op1', 'date' => '2026-01-05', 'amount' => -42.50, 'label' => 'GROCERY STORE'],
+            ['id' => 'op2', 'date' => '2026-01-06', 'amount' => -1, 'label' => 'TWO'],
+        ]);
+        $this->app->instance(WoobClient::class, $fake);
+
+        $account = BankAccount::factory()->create(['user_id' => $this->user->id]);
+
+        (new SyncBankAccount($account->id))->handle(app(BankSyncService::class));
+
+        $account = $account->fresh();
+        $this->assertSame('done', $account->sync_status);
+        $this->assertSame('imported 2, already known 0 (of 2)', $account->sync_result);
+        $this->assertNotNull($account->last_synced_at);
+
+        $this->assertSame(2, Transaction::count());
+        $transaction = Transaction::where('external_id', 'op1')->sole();
+        $this->assertSame($account->id, $transaction->bank_account_id);
+        $this->assertNull($transaction->budget_id); // uncategorized until the user categorizes it
+    }
+
+    public function test_sync_job_records_woob_failures_on_the_account()
+    {
+        $fake = new FakeWoobClient();
         $fake->exception = new WoobException('woob exploded');
         $this->app->instance(WoobClient::class, $fake);
 
         $account = BankAccount::factory()->create(['user_id' => $this->user->id]);
-        $this->actingAs($this->user)->post(route('bank-accounts.sync', $account->id))
-            ->assertSessionHasErrors('sync');
+
+        (new SyncBankAccount($account->id))->handle(app(BankSyncService::class));
+
+        $account = $account->fresh();
+        $this->assertSame('failed', $account->sync_status);
+        $this->assertSame('woob exploded', $account->sync_result);
+        $this->assertDatabaseCount('transactions', 0);
+    }
+
+    public function test_sync_job_ignores_deleted_accounts()
+    {
+        $this->app->instance(WoobClient::class, new FakeWoobClient());
+
+        $account = BankAccount::factory()->create(['user_id' => $this->user->id]);
+        $id = $account->id;
+        $account->delete();
+
+        (new SyncBankAccount($id))->handle(app(BankSyncService::class));
 
         $this->assertDatabaseCount('transactions', 0);
+    }
+
+    public function test_statuses_endpoint_returns_only_own_accounts_progress()
+    {
+        $account = BankAccount::factory()->create([
+            'user_id' => $this->user->id,
+            'sync_status' => 'done',
+            'sync_result' => 'imported 2, already known 0 (of 2)',
+            'last_synced_at' => now(),
+        ]);
+        BankAccount::factory()->create([
+            'user_id' => User::factory()->create()->id,
+            'sync_status' => 'running',
+        ]);
+
+        $response = $this->actingAs($this->user)->get(route('bank-accounts.statuses'));
+
+        $response->assertOk();
+        $this->assertCount(1, $response->json('accounts'));
+        $this->assertSame($account->id, $response->json('accounts.0.id'));
+        $this->assertSame('done', $response->json('accounts.0.status'));
+        $this->assertSame('imported 2, already known 0 (of 2)', $response->json('accounts.0.result'));
+        $this->assertNotNull($response->json('accounts.0.synced_at'));
     }
 
     public function test_accounts_endpoint_lists_accounts_without_saving_credentials()

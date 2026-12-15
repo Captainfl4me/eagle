@@ -13,7 +13,7 @@
     @include('partials.header')
         <div class="w-full max-w-md mx-auto px-4 py-8 space-y-8">
             <div class="flex justify-between items-start">
-                <a href="{{ route('bank-accounts.index') }}" class="text-sm text-muted hover:text-text">← Bank accounts</a>
+                <a href="{{ route('profile') }}" class="text-sm text-muted hover:text-text">← Profile</a>
                 <h1 class="text-2xl font-bold text-center flex-1 text-center">Add Bank Account</h1>
             </div>
 
@@ -81,6 +81,13 @@
                     <input type="password" name="password" id="password" autocomplete="new-password"
                            class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent" />
                     <p class="mt-1 text-xs text-muted">Leave login/password empty to use the server's own woob config instead.</p>
+                </div>
+
+                <div>
+                    <label for="sync_since" class="block text-sm font-medium mb-2">Import transactions since (optional)</label>
+                    <input type="date" name="sync_since" id="sync_since" value="{{ old('sync_since') }}"
+                           class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent" />
+                    <p class="mt-1 text-xs text-muted">Leave empty to import the whole available history — operations older than this date are ignored on every sync.</p>
                 </div>
 
                 <details id="advanced-options">

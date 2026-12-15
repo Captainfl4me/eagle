@@ -13,10 +13,9 @@
     @include('partials.header')
         <div class="w-full max-w-md mx-auto px-4 py-8 space-y-8">
             <div class="flex justify-between items-start">
-                <a href="{{ route('bank-accounts.index') }}" class="text-sm text-muted hover:text-text">← Bank accounts</a>
+                <a href="{{ route('profile') }}" class="text-sm text-muted hover:text-text">← Profile</a>
                 <h1 class="text-2xl font-bold text-center flex-1 text-center">Rename Bank Account</h1>
             </div>
-
             <p class="text-sm text-muted text-center">“{{ $account->name }}” (woob: {{ $account->backend }} · account {{ $account->account_id }})</p>
 
             @if ($errors->any())

@@ -127,6 +127,34 @@ class BankSyncServiceTest extends TestCase
         $this->assertSame(255, mb_strlen(Transaction::where('external_id', 'op2')->sole()->description));
     }
 
+    public function test_sync_since_skips_operations_older_than_the_chosen_date()
+    {
+        $account = $this->account(['sync_since' => '2026-01-10']);
+        $service = $this->service([
+            ['id' => 'old', 'date' => '2026-01-05', 'amount' => -10, 'label' => 'Old'],
+            ['id' => 'new', 'date' => '2026-01-15', 'amount' => -20, 'label' => 'New'],
+        ]);
+
+        $result = $service->syncAccount($account);
+
+        $this->assertSame(['imported' => 1, 'skipped' => 1, 'total' => 2], $result);
+        $this->assertSame('new', Transaction::sole()->external_id);
+    }
+
+    public function test_sync_without_sync_since_imports_the_whole_history()
+    {
+        $account = $this->account();
+        $service = $this->service([
+            ['id' => 'old', 'date' => '2020-01-05', 'amount' => -10, 'label' => 'Old'],
+            ['id' => 'new', 'date' => '2026-01-15', 'amount' => -20, 'label' => 'New'],
+        ]);
+
+        $result = $service->syncAccount($account);
+
+        $this->assertSame(2, $result['imported']);
+        $this->assertSame(2, Transaction::count());
+    }
+
     public function test_sync_does_not_touch_budget_months()
     {
         $account = $this->account();

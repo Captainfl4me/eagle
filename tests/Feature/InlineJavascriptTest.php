@@ -43,6 +43,7 @@ class InlineJavascriptTest extends TestCase
     {
         $this->assertFileExists(public_path('js/bank-accounts.js'));
         $this->assertFileExists(public_path('js/confirm.js'));
+        $this->assertFileExists(public_path('js/sync-status.js'));
         $this->assertFileExists(public_path('css/ui.css'));
 
         $response = $this->actingAs(User::factory()->create())

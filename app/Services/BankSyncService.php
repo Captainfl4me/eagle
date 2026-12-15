@@ -1,0 +1,91 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\BankAccount;
+use App\Models\Transaction;
+use Illuminate\Support\Collection;
+
+/**
+ * Imports woob bank operations as transactions, idempotently.
+ *
+ * Dedup key is (bank_account_id, external_id) where external_id is the woob
+ * operation id (fallback: a hash of date|amount|label when the backend gives
+ * no id), so re-syncing never creates duplicates.
+ */
+class BankSyncService
+{
+    public function __construct(
+        private WoobClient $woob,
+    ) {}
+
+    /**
+     * Sync one bank account.
+     *
+     * @return array{imported: int, skipped: int, total: int}
+     */
+    public function syncAccount(BankAccount $account): array
+    {
+        $instance = 'eagle'.$account->id;
+        $ops = $this->woob->history($account->account_id, $account->backend, $account->credentials, $instance);
+
+        $imported = 0;
+        $skipped = 0;
+
+        foreach ($ops as $op) {
+            $date = $op['date'] ?? $op['rdate'] ?? $op['vdate'] ?? null;
+            $rawAmount = isset($op['amount']) ? (float) $op['amount'] : 0.0;
+
+            // Skip operations we cannot place in time or without an amount.
+            if (! is_string($date) || ! preg_match('/^\d{4}-\d{2}-\d{2}/', $date) || $rawAmount == 0.0) {
+                $skipped++;
+
+                continue;
+            }
+
+            $date = substr($date, 0, 10);
+            $amount = round(abs($rawAmount), 2);
+            $label = $op['label'] ?? $op['raw'] ?? null;
+            $externalId = isset($op['id']) && (string) $op['id'] !== ''
+                ? (string) $op['id']
+                : hash('sha256', $date.'|'.$amount.'|'.$label);
+
+            $transaction = Transaction::firstOrCreate(
+                ['bank_account_id' => $account->id, 'external_id' => $externalId],
+                [
+                    'budget_id' => $account->default_budget_id,
+                    'date' => $date,
+                    'amount' => $amount,
+                    'is_credit' => $rawAmount > 0,
+                    'description' => $label !== null ? mb_substr((string) $label, 0, 255) : null,
+                ]
+            );
+
+            $transaction->wasRecentlyCreated ? $imported++ : $skipped++;
+        }
+
+        $account->update(['last_synced_at' => now()]);
+
+        return ['imported' => $imported, 'skipped' => $skipped, 'total' => count($ops)];
+    }
+
+    /**
+     * Sync several accounts (used by the bank:sync command).
+     *
+     * @param  array{imported: int, skipped: int, total: int}  $result
+     * @return array<int, array{account: BankAccount, result?: array, error?: string}>
+     */
+    public function syncMany(Collection $accounts): array
+    {
+        $out = [];
+        foreach ($accounts as $account) {
+            try {
+                $out[] = ['account' => $account, 'result' => $this->syncAccount($account)];
+            } catch (WoobException $e) {
+                $out[] = ['account' => $account, 'error' => $e->getMessage()];
+            }
+        }
+
+        return $out;
+    }
+}

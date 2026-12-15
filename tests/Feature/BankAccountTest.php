@@ -72,6 +72,22 @@ class BankAccountTest extends TestCase
         $response->assertSee('value="cragr"', false);
         $response->assertSee('Credit Agricole');
         $response->assertSee('enter manually', false);
+        // Account picker: Check connection button, advanced options collapsed by default.
+        $response->assertSee('Check connection', false);
+        $response->assertSee('Advanced — extra module options', false);
+        $response->assertSee('<details id="advanced-options">', false);
+        $response->assertSee('js/bank-accounts-create.js', false);
+    }
+
+    public function test_create_page_has_no_account_id_input_until_picked()
+    {
+        $this->app->instance(WoobClient::class, new FakeWoobClient(modules: [['name' => 'cragr', 'description' => '']]));
+
+        $response = $this->actingAs($this->user)->get(route('bank-accounts.create'));
+
+        // The account id only appears via the Check connection cards or the manual
+        // fallback (both rendered by public/js/bank-accounts-create.js at runtime).
+        $response->assertDontSee('name="account_id"', false);
     }
 
     public function test_create_page_falls_back_to_text_input_when_modules_cannot_be_listed()

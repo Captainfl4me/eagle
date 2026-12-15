@@ -80,26 +80,29 @@
                     <p class="mt-1 text-xs text-muted">Leave login/password empty to use the server's own woob config instead.</p>
                 </div>
 
-                <div>
-                    <label for="extra_options" class="block text-sm font-medium mb-2">Extra module options (optional)</label>
-                    <textarea name="extra_options" id="extra_options" rows="2" placeholder="key=value per line"
-                              class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">{{ old('extra_options') }}</textarea>
-                </div>
+                <details id="advanced-options">
+                    <summary class="text-sm text-primary hover:underline select-none">Advanced — extra module options</summary>
+                    <div class="mt-2">
+                        <label for="extra_options" class="block text-sm font-medium mb-2">Extra module options (optional)</label>
+                        <textarea name="extra_options" id="extra_options" rows="2" placeholder="key=value per line"
+                                  class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">{{ old('extra_options') }}</textarea>
+                        <p class="mt-1 text-xs text-muted">For modules needing more than login/password (e.g. <code>website=...</code>).</p>
+                    </div>
+                </details>
 
                 <div>
-                    <div class="flex items-end gap-2">
-                        <div class="flex-1">
-                            <label for="account_id" class="block text-sm font-medium mb-2">Account id</label>
-                            <input type="text" name="account_id" id="account_id" list="woob-accounts" value="{{ old('account_id') }}" placeholder="e.g., 73941722595" required
-                                   class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent" />
-                            <datalist id="woob-accounts"></datalist>
-                        </div>
-                        <button type="button" id="list-accounts"
+                    <div class="flex items-end justify-between">
+                        <label class="block text-sm font-medium mb-2">Account to import</label>
+                        <button type="button" id="check-connection"
                             data-url="{{ route('bank-accounts.accounts') }}"
                             data-csrf="{{ csrf_token() }}"
-                            class="px-3 py-2 rounded-lg border border-line bg-surface hover:bg-surface-alt text-sm">List accounts</button>
+                            class="px-3 py-1 rounded-lg border border-line bg-surface hover:bg-surface-alt text-sm">Check connection</button>
                     </div>
-                    <p class="mt-1 text-xs text-muted" id="list-accounts-hint">Pick your account from your bank's list, or type the id manually.</p>
+
+                    <div id="accounts-area" data-manual-label="{{ old('account_id') }}">
+                        <p class="text-xs text-muted">Click <strong>Check connection</strong> to verify the credentials and load your accounts as cards to pick from, or <button type="button" id="account-id-manual" class="text-primary hover:underline">enter the id manually</button>.</p>
+                    </div>
+                    <p class="mt-1 text-xs text-muted" id="check-connection-hint"></p>
                 </div>
 
                 <p class="text-xs text-muted">Imported transactions arrive <strong>uncategorized</strong> — you categorize them into one of your budgets on the Transactions page.</p>

@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+    <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <title>{{ config('app.name', 'Laravel') }} - Transactions</title>
+        <link rel="preconnect" href="https://fonts.bunny.net">
+        <link href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600" rel="stylesheet" />
+        @vite(['resources/css/app.css', 'resources/js/app.js'])
+    </head>
+    <body class="bg-background text-text flex min-h-screen flex-col">
+    @include('partials.header')
+        <div class="w-full max-w-lg mx-auto px-4 py-8 space-y-6">
+            <h1 class="text-2xl font-bold text-center">Transactions</h1>
+
+            <!-- Month navigation -->
+            <div class="flex items-center justify-between gap-2">
+                <a href="{{ route('transactions.index', ['month' => $prevMonth]) }}" class="px-3 py-1 rounded-md border border-line bg-surface hover:bg-surface-alt text-sm">&larr; {{ \Carbon\Carbon::parse($prevMonth.'-01')->format('M Y') }}</a>
+                <span class="font-semibold">{{ \Carbon\Carbon::parse($month.'-01')->format('F Y') }}</span>
+                <a href="{{ route('transactions.index', ['month' => $nextMonth]) }}" class="px-3 py-1 rounded-md border border-line bg-surface hover:bg-surface-alt text-sm">{{ \Carbon\Carbon::parse($nextMonth.'-01')->format('M Y') }} &rarr;</a>
+            </div>
+
+            @if (session('status'))
+                <div class="p-3 text-sm bg-surface-alt text-text rounded">{{ session('status') }}</div>
+            @endif
+
+            @if ($errors->any())
+                <div class="p-3 text-sm bg-surface-alt text-text rounded border border-line">
+                    <ul class="space-y-1 list-disc list-inside">
+                        @foreach ($errors->all() as $error)
+                            <li>{{ $error }}</li>
+                        @endforeach
+                    </ul>
+                </div>
+            @endif
+
+            <!-- Add a transaction (categorized against an existing budget) -->
+            @if ($budgets->isEmpty())
+                <p class="text-center text-muted">Create a budget first to categorize transactions.</p>
+            @else
+                <form method="POST" action="{{ route('transactions.store', ['month' => $month]) }}" class="space-y-3 p-4 border border-line rounded-lg bg-surface">
+                    @csrf
+                    <div class="grid grid-cols-2 gap-3">
+                        <label class="text-sm space-y-1">
+                            <span class="text-muted">Budget (category)</span>
+                            <select name="budget_id" required class="w-full rounded-md border border-line bg-surface text-text shadow-sm text-sm">
+                                @foreach ($budgets as $budget)
+                                    <option value="{{ $budget->id }}" @selected(old('budget_id') == $budget->id)>{{ $budget->name }}</option>
+                                @endforeach
+                            </select>
+                        </label>
+                        <label class="text-sm space-y-1">
+                            <span class="text-muted">Date</span>
+                            <input type="date" name="date" value="{{ old('date', $month.'-01') }}" required
+                                   min="{{ $month }}-01" max="{{ \Carbon\Carbon::parse($month.'-01')->endOfMonth()->format('Y-m-d') }}"
+                                   class="w-full rounded-md border border-line bg-surface text-text shadow-sm text-sm" />
+                        </label>
+                        <label class="text-sm space-y-1">
+                            <span class="text-muted">Amount</span>
+                            <input type="number" step="0.01" min="0.01" name="amount" value="{{ old('amount') }}" required
+                                   class="w-full rounded-md border border-line bg-surface text-text shadow-sm text-sm" />
+                        </label>
+                        <label class="text-sm space-y-1">
+                            <span class="text-muted">Description</span>
+                            <input type="text" name="description" value="{{ old('description') }}" maxlength="255"
+                                   class="w-full rounded-md border border-line bg-surface text-text shadow-sm text-sm" />
+                        </label>
+                    </div>
+                    <button type="submit" class="w-full px-3 py-2 rounded-md bg-primary text-white text-sm font-medium hover:opacity-90">Add transaction</button>
+                </form>
+            @endif
+
+            @if ($transactions->isEmpty())
+                <p class="text-center text-muted">No transactions for {{ \Carbon\Carbon::parse($month.'-01')->format('F Y') }}.</p>
+            @else
+                <div class="flex justify-between items-center p-3 border border-line rounded-lg bg-surface-alt text-sm">
+                    <span class="font-semibold">Total</span>
+                    <span class="font-semibold">${{ number_format($transactions->sum('amount'), 2) }}</span>
+                </div>
+                <ul class="space-y-2">
+                    @foreach ($transactions as $t)
+                        <li class="p-3 border border-line rounded-lg bg-surface">
+                            <div class="flex flex-wrap justify-between items-center gap-2">
+                                <div class="min-w-0">
+                                    <p class="font-medium">
+                                        {{ $t->budget->name }}
+                                        <span class="text-muted font-normal">· {{ $t->date->format('M j, Y') }}</span>
+                                    </p>
+                                    <p class="text-sm text-muted">${{ number_format($t->amount, 2) }}@if ($t->description) · {{ $t->description }} @endif</p>
+                                </div>
+                            </div>
+                            <form method="POST" action="{{ route('transactions.update', $t->id) }}" class="flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-line">
+                                @csrf
+                                @method('PATCH')
+                                <span class="sr-only">Edit transaction</span>
+                                <input type="number" step="0.01" min="0.01" name="amount" value="{{ old('amount', number_format((float) $t->amount, 2, '.', '')) }}" required
+                                       aria-label="Amount"
+                                       class="rounded-md border border-line bg-surface text-text shadow-sm text-sm w-24" />
+                                <input type="text" name="description" value="{{ old('description', $t->description) }}" maxlength="255"
+                                       aria-label="Description"
+                                       class="flex-1 min-w-[8rem] rounded-md border border-line bg-surface text-text shadow-sm text-sm" />
+                                <button type="submit" class="inline-block px-2 py-1 select-none text-sm text-primary hover:underline">Save</button>
+                            </form>
+                            <form method="POST" action="{{ route('transactions.destroy', $t->id) }}" onsubmit="return confirm('Delete this transaction?');" class="mt-1 text-right">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" class="inline-block px-2 py-1 select-none text-sm text-red-600 dark:text-red-400 hover:underline">Delete</button>
+                            </form>
+                        </li>
+                    @endforeach
+                </ul>
+            @endif
+        </div>
+    </body>
+</html>

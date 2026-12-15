@@ -1,0 +1,213 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Budget;
+use App\Models\BudgetMonth;
+use App\Models\Transaction;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\TestCase;
+
+/**
+ * Verifies the monthly transactions list: month-scoped listing, budget
+ * categorization, ownership scoping, and immutability of the date.
+ */
+class TransactionTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $user;
+
+    private Budget $groceries;
+
+    private Budget $rent;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->user = User::factory()->create();
+        $this->groceries = Budget::factory()->create([
+            'user_id' => $this->user->id,
+            'name' => 'Groceries',
+            'start_month' => '2024-01-01',
+            'start_amount' => 500,
+        ]);
+        $this->rent = Budget::factory()->create([
+            'user_id' => $this->user->id,
+            'name' => 'Rent',
+            'start_month' => '2024-01-01',
+            'start_amount' => 1500,
+        ]);
+    }
+
+    public function test_index_shows_only_the_selected_month()
+    {
+        $this->actingAs($this->user);
+
+        Transaction::create(['budget_id' => $this->groceries->id, 'date' => '2024-01-15', 'amount' => 42.50, 'description' => 'Weekly shop']);
+        Transaction::create(['budget_id' => $this->rent->id, 'date' => '2024-02-01', 'amount' => 800]);
+
+        $response = $this->get(route('transactions.index', ['month' => '2024-01']));
+        $response->assertStatus(200);
+        $response->assertSee('Weekly shop');
+        $response->assertSee('$42.50');
+        $response->assertDontSee('$800.00');
+
+        $response = $this->get(route('transactions.index', ['month' => '2024-02']));
+        $response->assertSee('$800.00');
+        $response->assertDontSee('Weekly shop');
+    }
+
+    public function test_store_creates_a_categorized_transaction()
+    {
+        $this->actingAs($this->user);
+
+        $response = $this->post(route('transactions.store', ['month' => '2024-03']), [
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-03-10',
+            'amount' => 25.99,
+            'description' => 'Market',
+        ]);
+
+        $response->assertRedirect(route('transactions.index', ['month' => '2024-03']));
+        $this->assertDatabaseHas('transactions', [
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-03-10',
+            'amount' => 25.99,
+            'description' => 'Market',
+        ]);
+    }
+
+    public function test_store_rejects_a_date_outside_the_selected_month()
+    {
+        $this->actingAs($this->user);
+
+        $response = $this->post(route('transactions.store', ['month' => '2024-01']), [
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-02-01',
+            'amount' => 10,
+        ]);
+
+        $response->assertSessionHasErrors('date');
+        $this->assertDatabaseCount('transactions', 0);
+    }
+
+    public function test_store_rejects_a_date_outside_the_month_bounds()
+    {
+        $this->actingAs($this->user);
+
+        $response = $this->post(route('transactions.store', ['month' => '2024-02']), [
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-02-30',
+            'amount' => 10,
+        ]);
+
+        $response->assertSessionHasErrors('date');
+        $this->assertDatabaseCount('transactions', 0);
+    }
+
+    public function test_store_rejects_another_users_budget()
+    {
+        $other = User::factory()->create();
+        $otherBudget = Budget::factory()->create(['user_id' => $other->id, 'start_month' => '2024-01-01']);
+        $this->actingAs($this->user);
+
+        $response = $this->post(route('transactions.store', ['month' => '2024-01']), [
+            'budget_id' => $otherBudget->id,
+            'date' => '2024-01-05',
+            'amount' => 10,
+        ]);
+
+        $response->assertSessionHasErrors('budget_id');
+        $this->assertDatabaseCount('transactions', 0);
+    }
+
+    public function test_transactions_do_not_affect_realized_amounts()
+    {
+        $this->actingAs($this->user);
+
+        BudgetMonth::create([
+            'budget_id' => $this->groceries->id,
+            'month' => '2024-01-01',
+            'budgeted_amount' => 300,
+            'realized_amount' => 200,
+        ]);
+
+        $this->post(route('transactions.store', ['month' => '2024-01']), [
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-01-20',
+            'amount' => 50,
+        ]);
+
+        $this->assertDatabaseHas('budget_months', [
+            'budget_id' => $this->groceries->id,
+            'budgeted_amount' => 300,
+            'realized_amount' => 200,
+        ]);
+    }
+
+    public function test_update_changes_amount_and_description_but_not_date()
+    {
+        $this->actingAs($this->user);
+
+        $transaction = Transaction::create([
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-01-15',
+            'amount' => 42.50,
+            'description' => 'Old',
+        ]);
+
+        $response = $this->patch(route('transactions.update', $transaction->id), [
+            'amount' => 55,
+            'description' => 'New',
+        ]);
+
+        $response->assertRedirect(route('transactions.index', ['month' => '2024-01']));
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'date' => '2024-01-15',
+            'amount' => 55,
+            'description' => 'New',
+        ]);
+    }
+
+    public function test_cannot_update_or_delete_another_users_transaction()
+    {
+        $other = User::factory()->create();
+        $otherBudget = Budget::factory()->create(['user_id' => $other->id, 'start_month' => '2024-01-01']);
+        $transaction = Transaction::create([
+            'budget_id' => $otherBudget->id,
+            'date' => '2024-01-15',
+            'amount' => 100,
+        ]);
+        $this->actingAs($this->user);
+
+        $this->patch(route('transactions.update', $transaction->id), ['amount' => 1])
+            ->assertStatus(404);
+        $this->delete(route('transactions.destroy', $transaction->id))
+            ->assertStatus(404);
+        $this->assertDatabaseHas('transactions', ['id' => $transaction->id, 'amount' => 100]);
+    }
+
+    public function test_destroy_deletes_the_transaction()
+    {
+        $this->actingAs($this->user);
+
+        $transaction = Transaction::create([
+            'budget_id' => $this->rent->id,
+            'date' => '2024-01-01',
+            'amount' => 800,
+        ]);
+
+        $this->delete(route('transactions.destroy', $transaction->id))
+            ->assertRedirect(route('transactions.index', ['month' => '2024-01']));
+        $this->assertDatabaseMissing('transactions', ['id' => $transaction->id]);
+    }
+
+    public function test_index_requires_authentication()
+    {
+        $this->get(route('transactions.index'))->assertRedirect(route('login'));
+    }
+}

@@ -20,12 +20,11 @@ class WoobClientTest extends TestCase
         $captured = [];
         $wrapped = function (string $command, array $env, int $timeout, int $maxOutput) use (&$captured, $runner, $result) {
             $captured = ['command' => $command, 'env' => $env, 'timeout' => $timeout, 'maxOutput' => $maxOutput];
-            if (isset($env['WOOB_WORKDIR'])) {
-                $captured['workdir'] = $env['WOOB_WORKDIR'];
-                $files = glob($env['WOOB_WORKDIR'].'/backends/*.conf') ?: [];
-                $captured['ini'] = $files === [] ? null : file_get_contents($files[0]);
-                $captured['ini_perms'] = $files === [] ? null : substr(sprintf('%o', fileperms($files[0])), -4);
-                $captured['dir_perms'] = substr(sprintf('%o', fileperms($env['WOOB_WORKDIR'])), -4);
+            if (isset($env['WOOB_BACKENDS'])) {
+                $captured['workdir'] = dirname($env['WOOB_BACKENDS']);
+                $captured['ini'] = is_file($env['WOOB_BACKENDS']) ? file_get_contents($env['WOOB_BACKENDS']) : null;
+                $captured['ini_perms'] = is_file($env['WOOB_BACKENDS']) ? substr(sprintf('%o', fileperms($env['WOOB_BACKENDS'])), -4) : null;
+                $captured['dir_perms'] = substr(sprintf('%o', fileperms($captured['workdir'])), -4);
             }
             if (is_callable($runner)) {
                 return $runner($command, $env, $timeout, $maxOutput);
@@ -47,8 +46,8 @@ class WoobClientTest extends TestCase
 
         // Every argument is shell-escaped; the account ref uses the per-sync instance name.
         $this->assertSame("'boobank' 'history' '12345@eagle7' '-f' 'json'", $captured['command']);
-        // Credentials go into a temp workdir passed via WOOB_WORKDIR, never on the command line.
-        $this->assertArrayHasKey('WOOB_WORKDIR', $captured['env']);
+        // Credentials go into a temp backends file passed via WOOB_BACKENDS, never on the command line.
+        $this->assertArrayHasKey('WOOB_BACKENDS', $captured['env']);
         $this->assertStringNotContainsString('s3cret', $captured['command']);
         $this->assertStringContainsString('[eagle7]', $captured['ini']);
         $this->assertStringContainsString('_module = cragr', $captured['ini']);
@@ -72,8 +71,38 @@ class WoobClientTest extends TestCase
 
         $client->history('12345', 'cragr', null, 'eagle7');
 
-        $this->assertArrayNotHasKey('WOOB_WORKDIR', $captured['env']);
+        $this->assertArrayNotHasKey('WOOB_BACKENDS', $captured['env']);
         $this->assertArrayNotHasKey('ini', $captured);
+    }
+
+    public function test_unified_woob_binary_uses_the_bank_subcommand()
+    {
+        $client = new WoobClient(binary: '/usr/bin/woob', timeout: 7, maxOutput: 1024, runner: \Closure::fromCallable(
+            function (string $command, array $env) use (&$captured) {
+                $captured = ['command' => $command, 'env' => $env];
+
+                return ['stdout' => '[]', 'stderr' => '', 'exitCode' => 0];
+            }
+        ));
+
+        $client->history('12345', 'cragr', ['login' => 'jane', 'password' => 's3cret'], 'eagle7');
+
+        $this->assertSame("'/usr/bin/woob' 'bank' 'history' '12345@eagle7' '-f' 'json'", $captured['command']);
+        $this->assertArrayHasKey('WOOB_BACKENDS', $captured['env']);
+    }
+
+    public function test_list_modules_parses_the_numbered_text_list()
+    {
+        $client = $this->clientWithRunner(null, [
+            'stdout' => "There is currently no configured backend for bank\n\nAvailable modules:\n 1) [ ] ing                ING bank\n 2) [x] cragr              Credit Agricole\n",
+        ], $captured);
+
+        $modules = $client->listModules();
+
+        $this->assertSame('cragr', $modules[0]['name']);
+        $this->assertSame('Credit Agricole', $modules[0]['description']);
+        $this->assertSame('ing', $modules[1]['name']);
+        $this->assertSame('ING bank', $modules[1]['description']);
     }
 
     public function test_list_accounts_normalizes_the_account_id()
@@ -172,9 +201,9 @@ class WoobClientTest extends TestCase
         $this->assertSame('cragr', $modules[0]['name']);
         $this->assertSame('Credit Agricole', $modules[0]['description']);
         $this->assertSame('ing', $modules[1]['name']);
-        // First variant tried, JSON formatter requested, no credentials → no isolated workdir.
+        // First variant tried, JSON formatter requested, no credentials → no isolated backends file.
         $this->assertStringContainsString("'backends' 'list-modules' '-f' 'json'", $captured['command']);
-        $this->assertArrayNotHasKey('WOOB_WORKDIR', $captured['env']);
+        $this->assertArrayNotHasKey('WOOB_BACKENDS', $captured['env']);
     }
 
     public function test_list_modules_falls_back_to_other_subcommand_variants()

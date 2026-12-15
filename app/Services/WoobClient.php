@@ -24,17 +24,22 @@ class WoobClient
      * @param  string|null  $binary  woob CLI binary (default: config services.woob.binary, "boobank")
      * @param  int|null  $timeout  hard process timeout in seconds (default: services.woob.timeout, 60)
      * @param  int|null  $maxOutput  max bytes of stdout/stderr kept (default: services.woob.max_output, 5 MB)
-     * @param  \Closure|null  $runner  fn(array $escapedCommand, array $env, int $timeout, int $maxOutput): array{stdout: string, stderr: string, exitCode: int}
+     * @param  \Closure|null  $runner  fn(string $escapedCommand, array $env, int $timeout, int $maxOutput): array{stdout: string, stderr: string, exitCode: int}
+     * @param  string|null  $app  woob application subcommand (e.g. "bank" for the unified woob CLI);
+     *                            default: config services.woob.app, auto-detected as "bank" when the binary is "woob"
      */
     public function __construct(
         private ?string $binary = null,
         private ?int $timeout = null,
         private ?int $maxOutput = null,
         private ?\Closure $runner = null,
+        private ?string $app = null,
     ) {
         $this->binary ??= (string) config('services.woob.binary', 'boobank');
         $this->timeout ??= (int) config('services.woob.timeout', 60);
         $this->maxOutput ??= (int) config('services.woob.max_output', 5 * 1024 * 1024);
+        $this->app ??= config('services.woob.app')
+            ?: (strtolower(basename($this->binary)) === 'woob' ? 'bank' : null);
     }
 
     /**
@@ -48,15 +53,37 @@ class WoobClient
         $lastError = null;
         foreach ([['backends', 'list-modules'], ['list-modules'], ['modules']] as $args) {
             try {
-                $raw = $this->runWoob(array_merge($args, ['-f', 'json']));
+                $result = $this->runWoobRaw(array_merge($args, ['-f', 'json']));
             } catch (WoobException $e) {
                 $lastError = $e;
 
                 continue;
             }
 
+            // Newer woob prints a numbered text list (" 1) [ ] cragr   Credit Agricole")
+            // and ignores -f json for this command; older binaries may print JSON.
+            $modules = $this->parseModuleList($result['stdout']);
+            if ($modules !== null) {
+                usort($modules, fn (array $a, array $b) => strcasecmp($a['name'], $b['name']));
+
+                return $modules;
+            }
+        }
+
+        throw $lastError ?? new WoobException('Could not list woob modules.');
+    }
+
+    /**
+     * Parse a woob module list: JSON array when possible, else the numbered text list.
+     *
+     * @return array<int, array{name: string, description: string}>|null null when nothing parseable
+     */
+    private function parseModuleList(string $output): ?array
+    {
+        $decoded = json_decode($output, true);
+        if (is_array($decoded)) {
             $modules = [];
-            foreach ($raw as $entry) {
+            foreach ($decoded as $entry) {
                 if (is_array($entry) && isset($entry['name']) && is_string($entry['name']) && $entry['name'] !== '') {
                     $modules[] = [
                         'name' => $entry['name'],
@@ -64,12 +91,19 @@ class WoobClient
                     ];
                 }
             }
-            usort($modules, fn (array $a, array $b) => strcasecmp($a['name'], $b['name']));
 
             return $modules;
         }
 
-        throw $lastError ?? new WoobException('Could not list woob modules.');
+        // Text format: " 1) [ ] cragr                Credit Agricole"
+        if (preg_match_all('/^\s*\d+\)\s*\[[ xX]?\]\s*(\S+)(?:\s+(.*))?$/m', $output, $matches, PREG_SET_ORDER) > 0) {
+            return array_map(fn (array $m) => [
+                'name' => $m[1],
+                'description' => trim($m[2] ?? ''),
+            ], $matches);
+        }
+
+        return null;
     }
 
     /**
@@ -107,13 +141,31 @@ class WoobClient
     }
 
     /**
-     * Run boobank with the given args, optionally inside an isolated temp workdir
-     * (only when credentials are given, together with the module/instance for the INI).
+     * Run woob with the given args and decode stdout as a JSON array.
      *
      * @param  array<int, string>  $args
      * @return array<int, mixed>
      */
     private function runWoob(array $args, ?string $module = null, ?array $credentials = null, ?string $instance = null): array
+    {
+        $result = $this->runWoobRaw($args, $module, $credentials, $instance);
+
+        $decoded = json_decode($result['stdout'], true);
+        if (! is_array($decoded)) {
+            throw new WoobException($this->redact('Could not parse woob JSON output. '.$result['stderr'], $credentials));
+        }
+
+        return $decoded;
+    }
+
+    /**
+     * Run woob with the given args, optionally inside an isolated temp workdir
+     * (only when credentials are given, together with the module/instance for the INI).
+     *
+     * @param  array<int, string>  $args
+     * @return array{stdout: string, stderr: string, exitCode: int}
+     */
+    private function runWoobRaw(array $args, ?string $module = null, ?array $credentials = null, ?string $instance = null): array
     {
         if ($module !== null) {
             $this->assertSafeModule($module);
@@ -126,11 +178,15 @@ class WoobClient
         $env = $this->baseEnv();
         if ($credentials !== null) {
             $workdir = $this->makeWorkdir($instance, $module, $credentials);
-            $env['WOOB_WORKDIR'] = $workdir;
+            // woob resolves the backends config as WOOB_BACKENDS, else
+            // WOOB_WORKDIR/backends, else $XDG_CONFIG_HOME/woob/backends, else
+            // $HOME/.config/woob/backends — the first one wins, so point it at
+            // our isolated file.
+            $env['WOOB_BACKENDS'] = $workdir.'/backends';
         }
 
         // String command + escapeshellarg: every argument is shell-quoted.
-        $command = implode(' ', array_map('escapeshellarg', array_merge([$this->binary], $args)));
+        $command = implode(' ', array_map('escapeshellarg', array_merge($this->baseArgs(), $args)));
 
         try {
             $result = ($this->runner ?? $this->procRunner())($command, $env, $this->timeout, $this->maxOutput);
@@ -144,9 +200,10 @@ class WoobClient
             }
         }
 
-        $stderr = (string) ($result['stderr'] ?? '');
+        $result['stdout'] = (string) ($result['stdout'] ?? '');
+        $result['stderr'] = (string) ($result['stderr'] ?? '');
         if ((int) $result['exitCode'] !== 0) {
-            $message = trim($stderr) !== '' ? $stderr : 'exit code '.$result['exitCode'];
+            $message = trim($result['stderr']) !== '' ? $result['stderr'] : 'exit code '.$result['exitCode'];
             if ((int) $result['exitCode'] === 127) {
                 $message = 'woob binary not found — install woob (pip install woob / apt install weboob) or set WOOB_BINARY.';
             }
@@ -154,12 +211,20 @@ class WoobClient
             throw new WoobException($this->redact($message, $credentials));
         }
 
-        $decoded = json_decode((string) ($result['stdout'] ?? ''), true);
-        if (! is_array($decoded)) {
-            throw new WoobException($this->redact('Could not parse woob JSON output. '.$stderr, $credentials));
-        }
+        return $result;
+    }
 
-        return $decoded;
+    /**
+     * Base command: the binary, plus the application subcommand for the
+     * unified woob CLI (e.g. ["woob", "bank"]).
+     *
+     * @return array<int, string>
+     */
+    private function baseArgs(): array
+    {
+        return $this->app !== null
+            ? [$this->binary, $this->app]
+            : [$this->binary];
     }
 
     /**
@@ -177,15 +242,16 @@ class WoobClient
     }
 
     /**
-     * Create a unique temp woob workdir holding the backend INI file (0700/0600).
+     * Create a unique temp woob workdir (0700) holding the backends INI as a
+     * single "backends" file (0600) — woob refuses group/other-readable configs.
      */
     private function makeWorkdir(string $instance, string $module, array $credentials): string
     {
         $base = sys_get_temp_dir().'/eagle-woob-'.bin2hex(random_bytes(8));
-        $backends = $base.'/backends';
-        if (! @mkdir($backends, 0700, true) && ! is_dir($backends)) {
+        if (! @mkdir($base, 0700, true) && ! is_dir($base)) {
             throw new WoobException('Could not create the temporary woob workdir.');
         }
+        chmod($base, 0700);
 
         $ini = '['.$instance."]\n".'_module = '.$module."\n";
         foreach ($credentials as $key => $value) {
@@ -196,7 +262,7 @@ class WoobClient
             $ini .= $key.' = '.str_replace(["\r", "\n"], ' ', (string) $value)."\n";
         }
 
-        $file = $backends.'/'.$instance.'.conf';
+        $file = $base.'/backends';
         if (file_put_contents($file, $ini, LOCK_EX) === false) {
             throw new WoobException('Could not write the temporary woob backend config.');
         }
@@ -207,10 +273,7 @@ class WoobClient
 
     private function removeWorkdir(string $workdir): void
     {
-        foreach (glob($workdir.'/backends/*') ?: [] as $file) {
-            @unlink($file);
-        }
-        @rmdir($workdir.'/backends');
+        @unlink($workdir.'/backends');
         @rmdir($workdir);
     }
 

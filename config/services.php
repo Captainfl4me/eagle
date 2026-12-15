@@ -46,7 +46,11 @@ return [
     |
     */
     'woob' => [
+        // "boobank" for the classic per-app binaries; use "woob" (or a path to it)
+        // for the unified woob 3.x CLI, where bank commands live under "woob bank"
+        // (auto-detected from the binary name unless WOOB_APP overrides it).
         'binary' => env('WOOB_BINARY', 'boobank'),
+        'app' => env('WOOB_APP'),
         'timeout' => (int) env('WOOB_TIMEOUT', 60),
         'max_output' => (int) env('WOOB_MAX_OUTPUT', 5 * 1024 * 1024),
     ],

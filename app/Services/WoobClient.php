@@ -27,6 +27,8 @@ class WoobClient
      * @param  \Closure|null  $runner  fn(string $escapedCommand, array $env, int $timeout, int $maxOutput): array{stdout: string, stderr: string, exitCode: int}
      * @param  string|null  $app  woob application subcommand (e.g. "bank" for the unified woob CLI);
      *                            default: config services.woob.app, auto-detected as "bank" when the binary is "woob"
+     * @param  int|null  $maxOperations  max operations fetched by history (0 = unlimited; woob caps listings
+     *                                   at 10 results by default — sync_since is the intended filter)
      */
     public function __construct(
         private ?string $binary = null,
@@ -34,12 +36,14 @@ class WoobClient
         private ?int $maxOutput = null,
         private ?\Closure $runner = null,
         private ?string $app = null,
+        private ?int $maxOperations = null,
     ) {
         $this->binary ??= (string) config('services.woob.binary', 'boobank');
         $this->timeout ??= (int) config('services.woob.timeout', 60);
         $this->maxOutput ??= (int) config('services.woob.max_output', 5 * 1024 * 1024);
         $this->app ??= config('services.woob.app')
             ?: (strtolower(basename($this->binary)) === 'woob' ? 'bank' : null);
+        $this->maxOperations ??= (int) config('services.woob.max_operations', 0);
     }
 
     /**
@@ -135,7 +139,12 @@ class WoobClient
         $this->assertSafeId($accountId, 'account id');
         $ref = $accountId.'@'.$instance;
 
-        $ops = $this->runWoob(['history', $ref, '-f', 'json'], $module, $credentials, $instance);
+        // woob caps listings at 10 results by default (@defaultcount): pass
+        // --count so the whole history is fetched (0 = infinite; sync_since is
+        // the intended filter on our side).
+        $ops = $this->runWoob([
+            'history', $ref, '--count', (string) $this->maxOperations, '-f', 'json',
+        ], $module, $credentials, $instance);
 
         return array_values(array_filter($ops, 'is_array'));
     }

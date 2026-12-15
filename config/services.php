@@ -53,6 +53,9 @@ return [
         'app' => env('WOOB_APP'),
         'timeout' => (int) env('WOOB_TIMEOUT', 60),
         'max_output' => (int) env('WOOB_MAX_OUTPUT', 5 * 1024 * 1024),
+        // Max operations fetched per sync (0 = unlimited, the default: woob caps
+        // listings at 10 results by default, which would silently truncate history).
+        'max_operations' => (int) env('WOOB_MAX_OPERATIONS', 0),
     ],
 
 ];

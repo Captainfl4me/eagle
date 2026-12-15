@@ -45,7 +45,7 @@ class WoobClientTest extends TestCase
         $ops = $client->history('12345', 'cragr', ['login' => 'jane', 'password' => 's3cret'], 'eagle7');
 
         // Every argument is shell-escaped; the account ref uses the per-sync instance name.
-        $this->assertSame("'boobank' 'history' '12345@eagle7' '-f' 'json'", $captured['command']);
+        $this->assertSame("'boobank' 'history' '12345@eagle7' '--count' '0' '-f' 'json'", $captured['command']);
         // Credentials go into a temp backends file passed via WOOB_BACKENDS, never on the command line.
         $this->assertArrayHasKey('WOOB_BACKENDS', $captured['env']);
         $this->assertStringNotContainsString('s3cret', $captured['command']);
@@ -87,7 +87,7 @@ class WoobClientTest extends TestCase
 
         $client->history('12345', 'cragr', ['login' => 'jane', 'password' => 's3cret'], 'eagle7');
 
-        $this->assertSame("'/usr/bin/woob' 'bank' 'history' '12345@eagle7' '-f' 'json'", $captured['command']);
+        $this->assertSame("'/usr/bin/woob' 'bank' 'history' '12345@eagle7' '--count' '0' '-f' 'json'", $captured['command']);
         $this->assertArrayHasKey('WOOB_BACKENDS', $captured['env']);
     }
 

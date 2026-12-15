@@ -46,37 +46,105 @@ class BankAccountController extends Controller
     public function store(Request $request)
     {
         $data = $request->validate([
-            'name' => ['required', 'string', 'max:255'],
+            // JSON [{id, label}, ...] maintained by the account picker: several
+            // accounts can be added at once; the woob label becomes the name.
+            'account_selection' => ['required', 'string', 'max:65535'],
             'backend' => ['required', 'string', 'regex:/^[A-Za-z0-9_]+$/'],
-            'account_id' => ['required', 'string', 'max:255', 'regex:/^[A-Za-z0-9_.@-]+$/', 'not_regex:/^-/'],
             'login' => ['nullable', 'string', 'max:255'],
             'password' => ['nullable', 'string', 'max:255'],
             'extra_options' => ['nullable', 'string', 'max:2000'],
         ]);
 
-        $exists = BankAccount::where('user_id', Auth::id())
-            ->where('backend', $data['backend'])
-            ->where('account_id', $data['account_id'])
-            ->exists();
-        if ($exists) {
+        // Decode and validate the selection into account_id => name pairs.
+        $selection = json_decode((string) $data['account_selection'], true);
+        $accounts = [];
+        if (is_array($selection)) {
+            foreach ($selection as $entry) {
+                if (! is_array($entry) || ! isset($entry['id']) || ! is_string($entry['id']) || $entry['id'] === '') {
+                    continue;
+                }
+                $id = $entry['id'];
+                if (str_starts_with($id, '-') || ! preg_match('/^[A-Za-z0-9_.@-]+$/', $id)) {
+                    return redirect()->back()
+                        ->withErrors(['account_selection' => "Invalid account id: {$id}"])
+                        ->withInput();
+                }
+                $label = isset($entry['label']) && is_string($entry['label']) ? trim($entry['label']) : '';
+                $accounts[$id] = $label !== '' ? $label : $id;
+            }
+        }
+        if ($accounts === []) {
             return redirect()->back()
-                ->withErrors(['account_id' => 'This bank account is already registered.'])
+                ->withErrors(['account_selection' => 'Select at least one account.'])
                 ->withInput();
         }
 
         $credentials = $this->buildCredentials($data);
 
-        BankAccount::create([
-            'user_id' => Auth::id(),
-            'name' => $data['name'],
-            'backend' => $data['backend'],
-            'account_id' => $data['account_id'],
-            // Null when no credentials given: sync then uses the host's woob config.
-            'credentials' => $credentials,
+        // Create one bank account per selected woob account (skipping duplicates).
+        $created = 0;
+        $skipped = 0;
+        foreach ($accounts as $accountId => $name) {
+            $exists = BankAccount::where('user_id', Auth::id())
+                ->where('backend', $data['backend'])
+                ->where('account_id', $accountId)
+                ->exists();
+            if ($exists) {
+                $skipped++;
+
+                continue;
+            }
+
+            BankAccount::create([
+                'user_id' => Auth::id(),
+                'name' => mb_substr($name, 0, 255),
+                'backend' => $data['backend'],
+                'account_id' => $accountId,
+                // Null when no credentials given: sync then uses the host's woob config.
+                'credentials' => $credentials,
+            ]);
+            $created++;
+        }
+
+        if ($created === 0) {
+            return redirect()->back()
+                ->withErrors(['account_selection' => 'These bank accounts are already registered.'])
+                ->withInput();
+        }
+
+        $status = "Added {$created} bank account".($created > 1 ? 's' : '').'.';
+        if ($skipped > 0) {
+            $status .= " {$skipped} already registered.";
+        }
+
+        return redirect()->route('bank-accounts.index')->with('status', $status);
+    }
+
+    /**
+     * Show the form to rename a bank account.
+     */
+    public function edit($id)
+    {
+        $account = BankAccount::where('user_id', Auth::id())->findOrFail($id);
+
+        return view('bank-accounts.edit', compact('account'));
+    }
+
+    /**
+     * Rename a bank account (the name initially comes from the woob account label).
+     */
+    public function update(Request $request, $id)
+    {
+        $account = BankAccount::where('user_id', Auth::id())->findOrFail($id);
+
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
         ]);
 
+        $account->update(['name' => $data['name']]);
+
         return redirect()->route('bank-accounts.index')
-            ->with('status', 'Bank account added.');
+            ->with('status', 'Bank account renamed.');
     }
 
     /**

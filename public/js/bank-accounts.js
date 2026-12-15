@@ -1,5 +1,5 @@
 /*
- * Bank account create page: "Check connection" account picker + "enter manually" toggles.
+ * Bank account create page: "Check connection" multi-account picker + manual toggles.
  *
  * Loaded as an external same-origin script because the app's
  * Content-Security-Policy (script-src 'self') forbids inline <script> blocks
@@ -19,11 +19,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    const checkButton = document.getElementById('check-connection');
-    if (!checkButton) {
-        return;
-    }
-
     const hint = document.getElementById('check-connection-hint');
     const accountsArea = document.getElementById('accounts-area');
     const form = document.getElementById('bank-account-form');
@@ -34,6 +29,7 @@ document.addEventListener('DOMContentLoaded', () => {
      * Visual validation: inputs that fail the browser's native form checks
      * (required, pattern, ...) get a red border on top of the popup message.
      * 'invalid' does not bubble, so listen in the capture phase.
+     * Runs on every page with a #bank-account-form (create + rename).
      */
     if (form) {
         form.addEventListener('invalid', (event) => {
@@ -41,30 +37,33 @@ document.addEventListener('DOMContentLoaded', () => {
             if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement)) {
                 return;
             }
-            // For a radio inside an account card, highlight the card itself.
-            const card = target.type === 'radio' ? target.closest('label') : null;
-            (card || target).classList.add('input-invalid');
+            target.classList.add('input-invalid');
         }, true);
         // Clear the red border as soon as the field is edited again.
         form.addEventListener('input', (event) => {
             const target = event.target;
             if (target instanceof HTMLElement) {
                 target.classList.remove('input-invalid');
-                const card = target.closest('label');
-                if (card) {
-                    card.classList.remove('input-invalid');
-                }
             }
         });
     }
 
+    // The rest only applies to the create page's account picker.
+    const checkButton = document.getElementById('check-connection');
+    if (!checkButton) {
+        return;
+    }
+
     // Manual fallback: swap the cards for a plain account-id text input.
     document.getElementById('account-id-manual').addEventListener('click', () => {
-        const previous = document.querySelector('#accounts-area input[name="account_id"]:checked');
+        const previous = document.querySelector('#accounts-area input[type="checkbox"]:checked');
         accountsArea.innerHTML =
-            '<input type="text" name="account_id" id="account_id" required placeholder="e.g., 73941722595" class="' + inputClasses + '" />';
+            '<input type="text" id="account_id" required placeholder="e.g., 73941722595" class="' + inputClasses + '" />';
         const input = document.getElementById('account_id');
         input.value = previous ? previous.value : (accountsArea.dataset.manualLabel || '');
+        // The account is named after its id server-side (no woob label here).
+        input.addEventListener('input', syncSelection);
+        syncSelection();
         hint.textContent = '';
         input.focus();
     });
@@ -96,7 +95,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const accounts = data.accounts || [];
             renderAccountCards(accounts);
             hint.textContent = accounts.length
-                ? 'Connection OK — ' + accounts.length + ' account(s) found. Pick the one to import.'
+                ? 'Connection OK — ' + accounts.length + ' account(s) found. Tick the one(s) to import.'
                 : 'Connection OK, but this backend returned no account — enter the id manually.';
         } catch (e) {
             hint.textContent = 'Connection failed: ' + e.message;
@@ -104,8 +103,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     /**
-     * One card per account: details + a radio button (name="account_id").
-     * Clicking anywhere on the card selects it.
+     * One card per account: details + a checkbox. Clicking anywhere on the
+     * card toggles it. Every ticked card is added on submit (multi-select).
      */
     function renderAccountCards(accounts) {
         accountsArea.innerHTML = '';
@@ -121,12 +120,11 @@ document.addEventListener('DOMContentLoaded', () => {
             const left = document.createElement('div');
             left.className = 'flex items-center gap-3 min-w-0';
 
-            const radio = document.createElement('input');
-            radio.type = 'radio';
-            radio.name = 'account_id';
-            radio.value = accountId;
-            radio.required = true;
-            radio.id = 'account-id-' + index;
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.id = 'account-id-' + index;
+            // The woob label becomes the account name (renamable later).
+            checkbox.dataset.label = account.label || accountId;
 
             const texts = document.createElement('div');
             texts.className = 'min-w-0';
@@ -139,7 +137,7 @@ document.addEventListener('DOMContentLoaded', () => {
             texts.appendChild(name);
             texts.appendChild(idLine);
 
-            left.appendChild(radio);
+            left.appendChild(checkbox);
             left.appendChild(texts);
 
             const balance = document.createElement('span');
@@ -158,7 +156,6 @@ document.addEventListener('DOMContentLoaded', () => {
         manual.className = 'mt-2 text-xs text-muted';
         const manualButton = document.createElement('button');
         manualButton.type = 'button';
-        manualButton.id = 'account-id-manual';
         manualButton.className = 'text-primary hover:underline clickable';
         manualButton.textContent = 'enter the id manually';
         manual.appendChild(document.createTextNode('or '));
@@ -168,31 +165,53 @@ document.addEventListener('DOMContentLoaded', () => {
 
         accountsArea.appendChild(list);
 
-        // Highlight the selected card and auto-select the first account.
-        list.addEventListener('change', () => highlightSelectedCard());
-        const first = list.querySelector('input[name="account_id"]');
-        if (first) {
-            first.checked = true;
-        }
-        highlightSelectedCard();
-
-        // Re-bind the fresh manual button.
+        list.addEventListener('change', () => {
+            highlightSelectedCards();
+            syncSelection();
+        });
         manualButton.addEventListener('click', () => {
-            const selected = list.querySelector('input[name="account_id"]:checked');
+            const checked = list.querySelector('input[type="checkbox"]:checked');
             accountsArea.innerHTML =
-                '<input type="text" name="account_id" id="account_id" required placeholder="e.g., 73941722595" class="' + inputClasses + '" />';
+                '<input type="text" id="account_id" required placeholder="e.g., 73941722595" class="' + inputClasses + '" />';
             const input = document.getElementById('account_id');
-            input.value = selected ? selected.value : '';
+            input.value = checked ? checked.value : '';
+            input.addEventListener('input', syncSelection);
+            syncSelection();
             hint.textContent = '';
             input.focus();
         });
+
+        // Pre-tick the first account; the selection field tracks what is ticked.
+        const first = list.querySelector('input[type="checkbox"]');
+        if (first) {
+            first.checked = true;
+        }
+        highlightSelectedCards();
+        syncSelection();
     }
 
-    function highlightSelectedCard() {
+    /** Keep the hidden selection field in sync: [{id, label}, ...] as JSON. */
+    function syncSelection() {
+        const hidden = document.getElementById('account-selection');
+        if (!hidden) {
+            return;
+        }
+        const manual = document.getElementById('account_id');
+        if (manual) {
+            hidden.value = manual.value ? JSON.stringify([{ id: manual.value, label: '' }]) : '';
+            return;
+        }
+        const checked = accountsArea.querySelectorAll('input[type="checkbox"]:checked');
+        hidden.value = JSON.stringify(
+            Array.from(checked).map((checkbox) => ({ id: checkbox.value, label: checkbox.dataset.label || '' }))
+        );
+    }
+
+    function highlightSelectedCards() {
         accountsArea.querySelectorAll('label').forEach((card) => {
-            const radio = card.querySelector('input[name="account_id"]');
+            const checkbox = card.querySelector('input[type="checkbox"]');
             card.className = 'flex items-center justify-between gap-3 p-4 border border-line rounded-lg transition-colors clickable '
-                + (radio && radio.checked ? 'bg-surface-alt' : 'bg-surface hover:bg-surface-alt');
+                + (checkbox && checkbox.checked ? 'bg-surface-alt' : 'bg-surface hover:bg-surface-alt');
         });
     }
 });

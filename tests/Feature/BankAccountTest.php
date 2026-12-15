@@ -28,9 +28,8 @@ class BankAccountTest extends TestCase
     private function validPayload(array $overrides = []): array
     {
         return array_merge([
-            'name' => 'Everyday checking',
+            'account_selection' => json_encode([['id' => '73941722595', 'label' => 'Everyday checking']]),
             'backend' => 'cragr',
-            'account_id' => '73941722595',
             'login' => 'jane',
             'password' => 's3cret',
             'extra_options' => null,
@@ -41,7 +40,9 @@ class BankAccountTest extends TestCase
     {
         $this->get(route('bank-accounts.index'))->assertRedirect(route('login'));
         $this->get(route('bank-accounts.create'))->assertRedirect(route('login'));
+        $this->get(route('bank-accounts.edit', 1))->assertRedirect(route('login'));
         $this->post(route('bank-accounts.store'), [])->assertRedirect(route('login'));
+        $this->patch(route('bank-accounts.update', 1), [])->assertRedirect(route('login'));
         $this->post(route('bank-accounts.accounts'), [])->assertRedirect(route('login'));
     }
 
@@ -76,7 +77,7 @@ class BankAccountTest extends TestCase
         $response->assertSee('Check connection', false);
         $response->assertSee('Advanced — extra module options', false);
         $response->assertSee('<details id="advanced-options">', false);
-        $response->assertSee('js/bank-accounts-create.js', false);
+        $response->assertSee('js/bank-accounts.js', false);
         // Affordances: ui.css loaded, pointer-cursor class on the interactive elements
         // (enter manually, Advanced summary, Check connection, enter id manually, Add bank account).
         $response->assertSee('css/ui.css', false);
@@ -91,14 +92,16 @@ class BankAccountTest extends TestCase
         }
     }
 
-    public function test_create_page_has_no_account_id_input_until_picked()
+    public function test_create_page_has_no_account_id_or_name_input()
     {
         $this->app->instance(WoobClient::class, new FakeWoobClient(modules: [['name' => 'cragr', 'description' => '']]));
 
         $response = $this->actingAs($this->user)->get(route('bank-accounts.create'));
 
-        // The account id only appears via the Check connection cards or the manual
-        // fallback (both rendered by public/js/bank-accounts-create.js at runtime).
+        // The name comes from the picked woob account and the account ids only exist
+        // at runtime (cards or manual input), both maintained by public/js/bank-accounts.js.
+        $response->assertSee('<input type="hidden" name="account_selection"', false);
+        $response->assertDontSee('type="text" name="name"', false);
         $response->assertDontSee('name="account_id"', false);
     }
 
@@ -125,6 +128,8 @@ class BankAccountTest extends TestCase
         $account = BankAccount::sole();
         $this->assertSame($this->user->id, $account->user_id);
         $this->assertSame('cragr', $account->backend);
+        // The name comes from the picked woob account's label.
+        $this->assertSame('Everyday checking', $account->name);
 
         // The cast decrypts transparently...
         $this->assertSame([
@@ -140,6 +145,26 @@ class BankAccountTest extends TestCase
         $this->assertStringNotContainsString('jane', $raw);
     }
 
+    public function test_store_creates_multiple_accounts_at_once_with_woob_labels()
+    {
+        $response = $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
+            'account_selection' => json_encode([
+                ['id' => '111', 'label' => 'Checking'],
+                ['id' => '222', 'label' => 'Savings'],
+                ['id' => '333', 'label' => ''],
+            ]),
+        ]));
+
+        $response->assertRedirect(route('bank-accounts.index'));
+        $response->assertSessionHas('status');
+        $this->assertStringContainsString('Added 3 bank accounts', session('status'));
+
+        $this->assertSame('Checking', BankAccount::where('account_id', '111')->sole()->name);
+        $this->assertSame('Savings', BankAccount::where('account_id', '222')->sole()->name);
+        // No woob label: the account is named after its id.
+        $this->assertSame('333', BankAccount::where('account_id', '333')->sole()->name);
+    }
+
     public function test_store_without_credentials_saves_null_for_host_config_fallback()
     {
         $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
@@ -153,8 +178,12 @@ class BankAccountTest extends TestCase
     {
         $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload(['backend' => 'bad;rm']))
             ->assertSessionHasErrors('backend');
-        $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload(['account_id' => '-rf /']))
-            ->assertSessionHasErrors('account_id');
+        $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
+            'account_selection' => json_encode([['id' => '-rf /', 'label' => 'nope']]),
+        ]))->assertSessionHasErrors('account_selection');
+        $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
+            'account_selection' => json_encode([]),
+        ]))->assertSessionHasErrors('account_selection');
 
         $this->assertDatabaseCount('bank_accounts', 0);
     }
@@ -163,9 +192,29 @@ class BankAccountTest extends TestCase
     {
         $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload());
         $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload())
-            ->assertSessionHasErrors('account_id');
+            ->assertSessionHasErrors('account_selection');
 
         $this->assertSame(1, BankAccount::count());
+    }
+
+    public function test_rename_is_owner_scoped()
+    {
+        $account = BankAccount::factory()->create(['user_id' => $this->user->id, 'name' => 'Old label']);
+        $otherAccount = BankAccount::factory()->create(['user_id' => User::factory()->create()->id]);
+
+        $this->actingAs($this->user)->get(route('bank-accounts.edit', $otherAccount->id))->assertNotFound();
+        $this->actingAs($this->user)->patch(route('bank-accounts.update', $otherAccount->id), ['name' => 'X'])->assertNotFound();
+
+        $this->actingAs($this->user)->get(route('bank-accounts.edit', $account->id))
+            ->assertOk()
+            ->assertSee('Old label');
+        $this->actingAs($this->user)->patch(route('bank-accounts.update', $account->id), ['name' => 'New label'])
+            ->assertRedirect(route('bank-accounts.index'));
+        $this->assertSame('New label', $account->fresh()->name);
+
+        $this->actingAs($this->user)->patch(route('bank-accounts.update', $account->id), ['name' => ''])
+            ->assertSessionHasErrors('name');
+        $this->assertSame('New label', $account->fresh()->name);
     }
 
     public function test_destroy_is_owner_scoped()

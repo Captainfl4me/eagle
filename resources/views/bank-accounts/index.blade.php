@@ -48,6 +48,7 @@
                                     </p>
                                 </div>
                                 <div class="flex items-center gap-3">
+                                    <a href="{{ route('bank-accounts.edit', $account->id) }}" class="inline-block px-2 py-1 select-none text-sm text-primary hover:underline">Rename</a>
                                     <form method="POST" action="{{ route('bank-accounts.sync', $account->id) }}">
                                         @csrf
                                         <button type="submit" class="inline-block px-3 py-1 rounded-md bg-primary text-white text-sm font-medium hover:opacity-90">Sync now</button>

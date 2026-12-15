@@ -62,5 +62,7 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/bank-accounts', [BankAccountController::class, 'store'])->name('bank-accounts.store');
     Route::post('/bank-accounts/accounts', [BankAccountController::class, 'accounts'])->name('bank-accounts.accounts')->middleware('throttle:bank-sync');
     Route::post('/bank-accounts/{id}/sync', [BankAccountController::class, 'sync'])->name('bank-accounts.sync')->middleware('throttle:bank-sync');
+    Route::get('/bank-accounts/{id}/edit', [BankAccountController::class, 'edit'])->name('bank-accounts.edit');
+    Route::patch('/bank-accounts/{id}', [BankAccountController::class, 'update'])->name('bank-accounts.update');
     Route::delete('/bank-accounts/{id}', [BankAccountController::class, 'destroy'])->name('bank-accounts.destroy');
 });

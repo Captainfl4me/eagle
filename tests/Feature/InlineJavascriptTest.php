@@ -41,7 +41,7 @@ class InlineJavascriptTest extends TestCase
 
     public function test_external_scripts_exist_and_create_page_references_them()
     {
-        $this->assertFileExists(public_path('js/bank-accounts-create.js'));
+        $this->assertFileExists(public_path('js/bank-accounts.js'));
         $this->assertFileExists(public_path('js/confirm.js'));
         $this->assertFileExists(public_path('css/ui.css'));
 
@@ -49,6 +49,6 @@ class InlineJavascriptTest extends TestCase
             ->get(route('bank-accounts.create'));
 
         $response->assertOk();
-        $response->assertSee('src="'.asset('js/bank-accounts-create.js').'"', false);
+        $response->assertSee('src="'.asset('js/bank-accounts.js').'"', false);
     }
 }

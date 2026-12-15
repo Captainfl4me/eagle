@@ -32,11 +32,13 @@
             <form method="POST" action="{{ route('bank-accounts.store') }}" class="space-y-4" id="bank-account-form">
                 @csrf
 
-                <div>
-                    <label for="name" class="block text-sm font-medium mb-2">Label</label>
-                    <input type="text" name="name" id="name" value="{{ old('name') }}" placeholder="e.g., Everyday checking" required
-                           class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent" />
-                </div>
+                {{--
+                    The accounts take their labels from the woob accounts picked
+                    below (JSON selection maintained by js/bank-accounts.js);
+                    renamable later on the bank accounts page. Accounts without a
+                    woob label are named after their id.
+                --}}
+                <input type="hidden" name="account_selection" id="account-selection" value="{{ old('account_selection') }}" />
 
                 <div>
                     <div class="flex items-center justify-between mb-2">
@@ -93,7 +95,7 @@
 
                 <div>
                     <div class="flex items-end justify-between">
-                        <label class="block text-sm font-medium mb-2">Account to import</label>
+                        <label class="block text-sm font-medium mb-2">Accounts to import</label>
                         <button type="button" id="check-connection"
                             data-url="{{ route('bank-accounts.accounts') }}"
                             data-csrf="{{ csrf_token() }}"
@@ -101,7 +103,7 @@
                     </div>
 
                     <div id="accounts-area" data-manual-label="{{ old('account_id') }}">
-                        <p class="text-xs text-muted">Click <strong>Check connection</strong> to verify the credentials and load your accounts as cards to pick from, or <button type="button" id="account-id-manual" class="text-primary hover:underline clickable">enter the id manually</button>.</p>
+                        <p class="text-xs text-muted">Click <strong>Check connection</strong> to verify the credentials and load your accounts as cards — tick the one(s) to import, or <button type="button" id="account-id-manual" class="text-primary hover:underline clickable">enter an id manually</button>.</p>
                     </div>
                     <p class="mt-1 text-xs text-muted" id="check-connection-hint"></p>
                 </div>
@@ -112,6 +114,6 @@
             </form>
         </div>
 
-        <script src="{{ asset('js/bank-accounts-create.js') }}" defer></script>
+        <script src="{{ asset('js/bank-accounts.js') }}" defer></script>
     </body>
 </html>

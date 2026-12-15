@@ -146,11 +146,30 @@ class WoobClientTest extends TestCase
 
     public function test_invalid_json_output_throws()
     {
-        $client = $this->clientWithRunner(null, ['stdout' => '<html>not json</html>'], $captured);
+        [$client] = [$this->clientWithRunner(null, ['stdout' => '<html>not json</html>'], $captured)];
 
         $this->expectException(WoobException::class);
         $this->expectExceptionMessageMatches('/parse woob JSON/');
         $client->history('12345', 'cragr', null, 'eagle7');
+    }
+
+    public function test_backend_crash_with_exit_zero_surfaces_the_woob_bug_line()
+    {
+        // woob exits 0 with empty stdout when a backend crashes, and prints
+        // "Bug(...)" on stderr (e.g. a module's XPath no longer matches the site).
+        $client = $this->clientWithRunner(null, [
+            'stdout' => '',
+            'stderr' => "=== [100%] All modules are up-to-date.\nBug(eagle_preview): Unable to find element //div[@data-sidebar-accounts-category] Use --debug option to print backtraces\n",
+            'exitCode' => 0,
+        ], $captured);
+
+        try {
+            $client->history('12345', 'cragr', null, 'eagle7');
+            $this->fail('Expected WoobException');
+        } catch (WoobException $e) {
+            $this->assertStringContainsString('Unable to find element', $e->getMessage());
+            $this->assertStringNotContainsString('Could not parse woob JSON output', $e->getMessage());
+        }
     }
 
     public function test_option_like_and_invalid_ids_are_rejected()

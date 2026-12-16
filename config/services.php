@@ -51,11 +51,15 @@ return [
         // (auto-detected from the binary name unless WOOB_APP overrides it).
         'binary' => env('WOOB_BINARY', 'boobank'),
         'app' => env('WOOB_APP'),
-        'timeout' => (int) env('WOOB_TIMEOUT', 60),
+        // Hard per-process timeout. Slow modules need ~0.7s per fetched
+        // operation, so 200 operations can take ~3min on them.
+        'timeout' => (int) env('WOOB_TIMEOUT', 180),
         'max_output' => (int) env('WOOB_MAX_OUTPUT', 5 * 1024 * 1024),
-        // Max operations fetched per sync (0 = unlimited, the default: woob caps
-        // listings at 10 results by default, which would silently truncate history).
-        'max_operations' => (int) env('WOOB_MAX_OPERATIONS', 0),
+        // Max operations fetched per sync (newest first). woob has no date
+        // filter, so each sync re-fetches this many — slow modules make
+        // larger caps painfully slow. 0 = unlimited (only for fast modules;
+        // woob also caps listings at 10 results by default without --count).
+        'max_operations' => (int) env('WOOB_MAX_OPERATIONS', 200),
     ],
 
 ];

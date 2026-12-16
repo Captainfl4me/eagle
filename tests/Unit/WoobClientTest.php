@@ -33,7 +33,7 @@ class WoobClientTest extends TestCase
             return array_merge(['stdout' => '[]', 'stderr' => '', 'exitCode' => 0], $result);
         };
 
-        return new WoobClient(binary: 'boobank', timeout: 7, maxOutput: 1024, runner: \Closure::fromCallable($wrapped));
+        return new WoobClient(binary: 'boobank', timeout: 7, maxOutput: 1024, maxOperations: 0, runner: \Closure::fromCallable($wrapped));
     }
 
     public function test_history_builds_escaped_command_with_isolated_workdir_and_parses_json()
@@ -65,6 +65,26 @@ class WoobClientTest extends TestCase
         $this->assertDirectoryDoesNotExist($captured['workdir']);
     }
 
+    public function test_history_operation_cap_comes_from_the_woob_config_by_default()
+    {
+        // Slow modules need ~0.7s per fetched operation, so the default cap
+        // must stay bounded (config: services.woob.max_operations).
+        $captured = [];
+        $client = new WoobClient(timeout: 7, maxOutput: 1024, runner: \Closure::fromCallable(
+            function (string $command, array $env) use (&$captured) {
+                $captured['command'] = $command;
+
+                return ['stdout' => '[]', 'stderr' => '', 'exitCode' => 0];
+            }
+        ));
+
+        $client->history('12345', 'cragr', null, 'eagle7');
+
+        $cap = (string) config('services.woob.max_operations');
+        $this->assertStringContainsString("'--count' '".$cap."'", $captured['command']);
+        $this->assertSame(200, (int) $cap);
+    }
+
     public function test_null_credentials_fall_back_to_host_woob_config()
     {
         $client = $this->clientWithRunner(null, [], $captured);
@@ -77,7 +97,7 @@ class WoobClientTest extends TestCase
 
     public function test_unified_woob_binary_uses_the_bank_subcommand()
     {
-        $client = new WoobClient(binary: '/usr/bin/woob', timeout: 7, maxOutput: 1024, runner: \Closure::fromCallable(
+        $client = new WoobClient(binary: '/usr/bin/woob', timeout: 7, maxOutput: 1024, maxOperations: 0, runner: \Closure::fromCallable(
             function (string $command, array $env) use (&$captured) {
                 $captured = ['command' => $command, 'env' => $env];
 

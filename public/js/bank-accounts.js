@@ -123,6 +123,9 @@ document.addEventListener('DOMContentLoaded', () => {
             const checkbox = document.createElement('input');
             checkbox.type = 'checkbox';
             checkbox.id = 'account-id-' + index;
+            // Without an explicit value a checkbox submits "on", which would
+            // end up stored as the account id.
+            checkbox.value = accountId;
             // The woob label becomes the account name (renamable later).
             checkbox.dataset.label = account.label || accountId;
 

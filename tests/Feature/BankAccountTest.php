@@ -319,6 +319,22 @@ class BankAccountTest extends TestCase
         $this->assertDatabaseCount('transactions', 0);
     }
 
+    public function test_sync_job_hints_at_re_adding_the_account_when_woob_cannot_find_it()
+    {
+        $fake = new FakeWoobClient();
+        $fake->exception = new WoobException('Error(eagle6): Account not found');
+        $this->app->instance(WoobClient::class, $fake);
+
+        $account = BankAccount::factory()->create(['user_id' => $this->user->id]);
+
+        (new SyncBankAccount($account->id))->handle(app(BankSyncService::class));
+
+        $account = $account->fresh();
+        $this->assertSame('failed', $account->sync_status);
+        $this->assertStringContainsString('Account not found', $account->sync_result);
+        $this->assertStringContainsString('remove and re-add', $account->sync_result);
+    }
+
     public function test_sync_job_ignores_deleted_accounts()
     {
         $this->app->instance(WoobClient::class, new FakeWoobClient());

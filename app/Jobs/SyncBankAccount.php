@@ -53,9 +53,16 @@ class SyncBankAccount implements ShouldQueue
                 'sync_result' => "imported {$result['imported']}, already known {$result['skipped']} (of {$result['total']})",
             ]);
         } catch (WoobException $e) {
+            $message = $e->getMessage();
+            // The stored account id no longer matches what the module
+            // reports (module update, closed account, ...): point the user
+            // at the remedy instead of leaving a bare woob error.
+            if (preg_match('/Account not found/i', $message)) {
+                $message .= ' — the bank module no longer returns this account; remove and re-add it on the profile page.';
+            }
             $account->update([
                 'sync_status' => 'failed',
-                'sync_result' => mb_substr($e->getMessage(), 0, 255),
+                'sync_result' => mb_substr($message, 0, 255),
             ]);
         }
     }

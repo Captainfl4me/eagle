@@ -53,6 +53,8 @@
             <div class="flex justify-between items-start gap-4">
                 <a href="{{ route('budgets.index') }}" class="text-sm text-muted hover:text-text">← Back to Budgets</a>
                 <h1 class="text-2xl font-bold text-center flex-1">{{ $budget->name }}</h1>
+                <a href="{{ route('transactions.index', ['month' => $currentMonth->format('Y-m'), 'budget' => $budget->id]) }}"
+                   class="clickable px-3 py-1.5 rounded-md bg-primary text-white text-sm font-medium hover:opacity-90 whitespace-nowrap">View transactions</a>
             </div>
 
             @if (session('status'))

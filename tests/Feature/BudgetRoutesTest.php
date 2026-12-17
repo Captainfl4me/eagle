@@ -92,6 +92,26 @@ class BudgetRoutesTest extends TestCase
         $response->assertSee('data-realized', false);
     }
 
+    public function test_budget_show_links_to_the_filtered_transactions_page()
+    {
+        $user = User::factory()->create();
+        $budget = $user->budgets()->create([
+            'name' => 'Test Budget',
+            'start_month' => '2024-01-01',
+            'start_amount' => 1000,
+        ]);
+
+        $response = $this->actingAs($user)->get(route('budgets.show', ['id' => $budget->id, 'month' => '2024-01']));
+
+        $response->assertStatus(200);
+        // The button targets the transactions page pre-filtered to this budget
+        // and the currently displayed month.
+        $response->assertSee('View transactions');
+        // The href is HTML-escaped in the markup (& → &amp;), so assert with
+        // the default escaping rather than raw.
+        $response->assertSee(route('transactions.index', ['month' => '2024-01', 'budget' => $budget->id]));
+    }
+
     public function test_budget_show_requires_authentication()
     {
         // Create a budget for a user

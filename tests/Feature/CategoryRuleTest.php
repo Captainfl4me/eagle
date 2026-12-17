@@ -40,7 +40,9 @@ class CategoryRuleTest extends TestCase
     public function test_index_lists_only_own_rules()
     {
         CategoryRule::create(['user_id' => $this->user->id, 'budget_id' => $this->food->id, 'pattern' => 'super u']);
-        CategoryRule::create(['user_id' => User::factory()->create()->id, 'budget_id' => $this->food->id, 'pattern' => 'carrefour']);
+        $other = User::factory()->create();
+        $otherBudget = Budget::factory()->create(['user_id' => $other->id, 'start_month' => '2026-01-01']);
+        CategoryRule::create(['user_id' => $other->id, 'budget_id' => $otherBudget->id, 'pattern' => 'carrefour']);
 
         $response = $this->actingAs($this->user)->get(route('category-rules.index'));
 
@@ -201,5 +203,54 @@ class CategoryRuleTest extends TestCase
     public function test_rules_require_authentication()
     {
         $this->get(route('category-rules.index'))->assertRedirect(route('login'));
+    }
+
+    public function test_store_rejects_array_pattern_input_with_422()
+    {
+        // Normalizing the input must not cast arrays to string: the 'string'
+        // validation rule rejects them cleanly instead of a 500.
+        $response = $this->actingAs($this->user)->post(route('category-rules.store'), [
+            'pattern' => ['super u'],
+            'budget_id' => $this->food->id,
+        ]);
+
+        $response->assertSessionHasErrors('pattern');
+        $this->assertDatabaseCount('category_rules', 0);
+    }
+
+    public function test_update_rejects_a_blank_pattern()
+    {
+        $rule = CategoryRule::create(['user_id' => $this->user->id, 'budget_id' => $this->food->id, 'pattern' => 'super u']);
+
+        $response = $this->actingAs($this->user)->patch(route('category-rules.update', $rule->id), [
+            'pattern' => '  ',
+            'budget_id' => $this->food->id,
+        ]);
+
+        $response->assertSessionHasErrors('pattern');
+        $this->assertSame('super u', $rule->fresh()->pattern);
+    }
+
+    public function test_resync_leaves_known_rows_untouched_when_rules_match()
+    {
+        $fake = new FakeWoobClient([
+            ['id' => 'op1', 'date' => '2026-01-05', 'amount' => -42.50, 'label' => 'SUPER U PARIS 12'],
+        ]);
+        $this->app->instance(WoobClient::class, $fake);
+
+        CategoryRule::create(['user_id' => $this->user->id, 'budget_id' => $this->food->id, 'pattern' => 'super u']);
+
+        $account = BankAccount::factory()->create(['user_id' => $this->user->id]);
+        (new SyncBankAccount($account->id))->handle(app(BankSyncService::class));
+
+        // Re-categorize manually, then re-sync: the known row must not be
+        // re-filed by the rule nor duplicated.
+        Transaction::where('external_id', 'op1')->sole()->update(['budget_id' => $this->transport->id]);
+
+        (new SyncBankAccount($account->id))->handle(app(BankSyncService::class));
+
+        $this->assertSame(1, Transaction::count());
+        $this->assertSame($this->transport->id, Transaction::where('external_id', 'op1')->sole()->budget_id);
+        $this->assertSame('imported 0, already known 1 (of 1)', $account->fresh()->sync_result);
     }
 }

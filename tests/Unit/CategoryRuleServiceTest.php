@@ -104,4 +104,32 @@ class CategoryRuleServiceTest extends TestCase
         $this->assertSame(0, $this->service->applyToUncategorized($this->user));
         $this->assertNull(Transaction::where('external_id', 'op1')->sole()->budget_id);
     }
+
+    public function test_blank_pattern_stored_outside_the_controller_never_matches()
+    {
+        // The controller rejects blanks, but any other write path (tinker,
+        // seeder, future code) could store one: it must stay inert, not
+        // become a match-everything rule.
+        CategoryRule::create(['user_id' => $this->user->id, 'budget_id' => $this->food->id, 'pattern' => '   ']);
+
+        $this->assertNull($this->service->match($this->service->rulesFor($this->user->id), 'COMPLETELY UNRELATED SHOP'));
+
+        $account = BankAccount::factory()->create(['user_id' => $this->user->id]);
+        Transaction::create(['bank_account_id' => $account->id, 'external_id' => 'op1', 'date' => '2026-01-05', 'amount' => 12.34, 'description' => 'RANDOM SHOP']);
+        $this->assertSame(0, $this->service->applyToUncategorized($this->user));
+        $this->assertNull(Transaction::where('external_id', 'op1')->sole()->budget_id);
+    }
+
+    public function test_rule_pointing_at_another_users_budget_is_inert()
+    {
+        // Possible only outside the HTTP controller (which validates budget
+        // ownership), but must never file transactions into another user's
+        // budget — ownership of a transaction derives from its budget.
+        $other = User::factory()->create();
+        $otherBudget = Budget::factory()->create(['user_id' => $other->id, 'start_month' => '2026-01-01']);
+        CategoryRule::create(['user_id' => $this->user->id, 'budget_id' => $otherBudget->id, 'pattern' => 'super u']);
+
+        $this->assertNull($this->service->match($this->service->rulesFor($this->user->id), 'SUPER U PARIS'));
+        $this->assertSame(0, $this->service->applyToUncategorized($this->user));
+    }
 }

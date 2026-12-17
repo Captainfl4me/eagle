@@ -80,8 +80,8 @@ class BankSyncService
                 $transaction = Transaction::firstOrCreate(
                     ['bank_account_id' => $account->id, 'external_id' => $externalId],
                     [
-                        // Imported transactions start uncategorized (budget_id null);
-                        // the user categorizes them on /transactions.
+                        // Uncategorized unless a name rule matches below;
+                        // the user can also categorize on /transactions.
                         'budget_id' => null,
                         'date' => $date,
                         'amount' => $amount,

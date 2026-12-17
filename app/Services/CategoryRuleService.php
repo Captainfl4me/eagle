@@ -15,14 +15,19 @@ use Illuminate\Support\Collection;
 class CategoryRuleService
 {
     /**
-     * All rules of a user in match order (first created wins), with their
-     * budgets loaded so the sync loop does not query per transaction.
+     * All rules of a user in match order (first created wins).
+     *
+     * Rules pointing at a budget owned by someone else — possible only
+     * outside the HTTP controller, which validates ownership — are inert:
+     * they never match, so a mis-linked rule cannot file a transaction
+     * into another user's budget.
      *
      * @return Collection<int, CategoryRule>
      */
     public function rulesFor(int $userId): Collection
     {
         return CategoryRule::where('user_id', $userId)
+            ->whereHas('budget', fn ($q) => $q->where('user_id', $userId))
             ->orderBy('id')
             ->get();
     }
@@ -37,6 +42,13 @@ class CategoryRuleService
         }
 
         foreach ($rules as $rule) {
+            // Defense in depth: the controller rejects blank patterns, but a
+            // blank stored through any other path would match EVERY
+            // description (mb_strpos($x, '') returns 0, not false).
+            if ($rule->pattern === '') {
+                continue;
+            }
+
             if (mb_strpos(mb_strtolower($description), $rule->pattern) !== false) {
                 return $rule;
             }

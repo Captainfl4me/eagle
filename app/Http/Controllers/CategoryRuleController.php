@@ -130,8 +130,13 @@ class CategoryRuleController extends Controller
     private function validateRule(Request $request, ?int $ignoreId = null): array
     {
         // Normalize the same way the model mutator stores patterns, so the
-        // per-user unique check compares like with like.
-        $request->merge(['pattern' => mb_strtolower(trim((string) $request->input('pattern')))]);
+        // per-user unique check compares like with like. Only strings are
+        // touched: an array input must reach the 'string' rule and fail
+        // validation (422) instead of blowing up here (500).
+        $pattern = $request->input('pattern');
+        if (is_string($pattern)) {
+            $request->merge(['pattern' => mb_strtolower(trim($pattern))]);
+        }
 
         $unique = Rule::unique('category_rules', 'pattern')
             ->where('user_id', Auth::id());

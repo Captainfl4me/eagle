@@ -15,9 +15,17 @@
 
             <!-- Month navigation -->
             <div class="flex items-center justify-between gap-2">
-                <a href="{{ route('transactions.index', ['month' => $prevMonth]) }}" class="px-3 py-1 rounded-md border border-line bg-surface hover:bg-surface-alt text-sm">&larr; {{ \Carbon\Carbon::parse($prevMonth.'-01')->format('M Y') }}</a>
+                <a href="{{ route('transactions.index', array_filter(['month' => $prevMonth, 'filter' => $uncategorizedOnly ? 'uncategorized' : null])) }}" class="px-3 py-1 rounded-md border border-line bg-surface hover:bg-surface-alt text-sm">&larr; {{ \Carbon\Carbon::parse($prevMonth.'-01')->format('M Y') }}</a>
                 <span class="font-semibold">{{ \Carbon\Carbon::parse($month.'-01')->format('F Y') }}</span>
-                <a href="{{ route('transactions.index', ['month' => $nextMonth]) }}" class="px-3 py-1 rounded-md border border-line bg-surface hover:bg-surface-alt text-sm">{{ \Carbon\Carbon::parse($nextMonth.'-01')->format('M Y') }} &rarr;</a>
+                <a href="{{ route('transactions.index', array_filter(['month' => $nextMonth, 'filter' => $uncategorizedOnly ? 'uncategorized' : null])) }}" class="px-3 py-1 rounded-md border border-line bg-surface hover:bg-surface-alt text-sm">{{ \Carbon\Carbon::parse($nextMonth.'-01')->format('M Y') }} &rarr;</a>
+            </div>
+
+            <!-- Filter toggle: all transactions, or only those awaiting categorization -->
+            <div class="flex items-center justify-center gap-2 text-sm">
+                <a href="{{ route('transactions.index', ['month' => $month]) }}"
+                   class="px-3 py-1 rounded-md border text-sm {{ $uncategorizedOnly ? 'border-line bg-surface hover:bg-surface-alt' : 'border-transparent bg-primary text-white' }}">All</a>
+                <a href="{{ route('transactions.index', ['month' => $month, 'filter' => 'uncategorized']) }}"
+                   class="px-3 py-1 rounded-md border text-sm {{ $uncategorizedOnly ? 'border-transparent bg-primary text-white' : 'border-line bg-surface hover:bg-surface-alt' }}">Uncategorized only</a>
             </div>
 
             @if (session('status'))
@@ -71,7 +79,13 @@
             @endif
 
             @if ($transactions->isEmpty())
-                <p class="text-center text-muted">No transactions for {{ \Carbon\Carbon::parse($month.'-01')->format('F Y') }}.</p>
+                <p class="text-center text-muted">
+                    @if ($uncategorizedOnly)
+                        No uncategorized transactions for {{ \Carbon\Carbon::parse($month.'-01')->format('F Y') }}.
+                    @else
+                        No transactions for {{ \Carbon\Carbon::parse($month.'-01')->format('F Y') }}.
+                    @endif
+                </p>
             @else
                 <div class="flex justify-between items-center p-3 border border-line rounded-lg bg-surface-alt text-sm">
                     <span class="font-semibold">Net total</span>
@@ -104,6 +118,9 @@
                             <form method="POST" action="{{ route('transactions.update', $t->id) }}" class="flex flex-wrap items-center gap-2 mt-2 pt-2 border-t border-line">
                                 @csrf
                                 @method('PATCH')
+                                @if ($uncategorizedOnly)
+                                    <input type="hidden" name="filter" value="uncategorized" />
+                                @endif
                                 <span class="sr-only">Edit transaction</span>
                                 <select name="budget_id" aria-label="Budget"
                                         class="rounded-md border border-line bg-surface text-text shadow-sm text-sm">
@@ -123,6 +140,9 @@
                             <form method="POST" action="{{ route('transactions.destroy', $t->id) }}" data-confirm="Delete this transaction?" class="mt-1 text-right">
                                 @csrf
                                 @method('DELETE')
+                                @if ($uncategorizedOnly)
+                                    <input type="hidden" name="filter" value="uncategorized" />
+                                @endif
                                 <button type="submit" class="inline-block px-2 py-1 select-none text-sm text-red-600 dark:text-red-400 hover:underline">Delete</button>
                             </form>
                         </li>

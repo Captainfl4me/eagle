@@ -84,6 +84,60 @@ class TransactionTest extends TestCase
         $response->assertDontSee('$2,850.00');
     }
 
+    public function test_index_filter_shows_only_uncategorized_transactions()
+    {
+        $this->actingAs($this->user);
+
+        $bankAccount = BankAccount::factory()->create(['user_id' => $this->user->id]);
+        Transaction::create(['budget_id' => $this->rent->id, 'date' => '2024-01-02', 'amount' => 850, 'description' => 'Categorized rent payment']);
+        Transaction::create([
+            'budget_id' => null,
+            'bank_account_id' => $bankAccount->id,
+            'external_id' => 'op1',
+            'date' => '2024-01-03',
+            'amount' => 12.34,
+            'description' => 'Bakery',
+        ]);
+
+        $response = $this->get(route('transactions.index', ['month' => '2024-01', 'filter' => 'uncategorized']));
+        $response->assertStatus(200);
+        $response->assertSee('Bakery');
+        $response->assertDontSee('Categorized rent payment');
+        $response->assertDontSee('No uncategorized transactions');
+
+        // A month without uncategorized transactions shows the dedicated empty state.
+        $response = $this->get(route('transactions.index', ['month' => '2024-02', 'filter' => 'uncategorized']));
+        $response->assertSee('No uncategorized transactions');
+
+        // Without the filter, everything is listed.
+        $response = $this->get(route('transactions.index', ['month' => '2024-01']));
+        $response->assertSee('Categorized rent payment');
+        $response->assertSee('Bakery');
+    }
+
+    public function test_update_and_destroy_preserve_the_uncategorized_filter()
+    {
+        $this->actingAs($this->user);
+
+        $bankAccount = BankAccount::factory()->create(['user_id' => $this->user->id]);
+        $transaction = Transaction::create([
+            'budget_id' => null,
+            'bank_account_id' => $bankAccount->id,
+            'external_id' => 'op1',
+            'date' => '2024-01-15',
+            'amount' => 42.50,
+        ]);
+
+        $this->patch(route('transactions.update', $transaction->id), [
+            'budget_id' => $this->groceries->id,
+            'amount' => 42.50,
+            'filter' => 'uncategorized',
+        ])->assertRedirect(route('transactions.index', ['month' => '2024-01', 'filter' => 'uncategorized']));
+
+        $this->delete(route('transactions.destroy', $transaction->id), ['filter' => 'uncategorized'])
+            ->assertRedirect(route('transactions.index', ['month' => '2024-01', 'filter' => 'uncategorized']));
+    }
+
     public function test_store_creates_a_categorized_transaction()
     {
         $this->actingAs($this->user);

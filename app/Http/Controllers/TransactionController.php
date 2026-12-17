@@ -18,8 +18,12 @@ class TransactionController extends Controller
         $month = $this->normalizeMonth($request->query('month'));
         [$monthStart, $monthEnd] = $this->monthBounds($month);
 
+        // Optional filter: show only the synced transactions not yet in a budget.
+        $uncategorizedOnly = $request->query('filter') === 'uncategorized';
+
         $transactions = $this->ownTransactions()
             ->with(['budget', 'bankAccount'])
+            ->when($uncategorizedOnly, fn ($q) => $q->whereNull('budget_id'))
             ->whereBetween('date', [$monthStart, $monthEnd])
             ->orderBy('date', 'desc')
             ->orderBy('id', 'desc')
@@ -40,6 +44,7 @@ class TransactionController extends Controller
             'budgets' => $budgets,
             'month' => $month,
             'total' => $total,
+            'uncategorizedOnly' => $uncategorizedOnly,
             'prevMonth' => Carbon::parse($month.'-01')->subMonth()->format('Y-m'),
             'nextMonth' => Carbon::parse($month.'-01')->addMonth()->format('Y-m'),
         ]);
@@ -90,6 +95,8 @@ class TransactionController extends Controller
             'budget_id' => ['sometimes', 'nullable', 'integer'],
             'amount' => ['required', 'numeric', 'min:0.01'],
             'description' => ['nullable', 'string', 'max:255'],
+            // Carried by a hidden input so the filtered view survives a save.
+            'filter' => ['sometimes', 'string'],
         ]);
 
         // Re-categorization is allowed (including un-categorizing, budget_id null),
@@ -109,22 +116,38 @@ class TransactionController extends Controller
             'description' => $data['description'] ?? null,
         ]);
 
-        return redirect()->route('transactions.index', ['month' => $transaction->date->format('Y-m')])
+        return redirect()->route('transactions.index', $this->indexParams($transaction->date->format('Y-m'), $data['filter'] ?? null))
             ->with('status', 'Transaction updated.');
     }
 
     /**
      * Delete a transaction.
      */
-    public function destroy($id)
+    public function destroy(Request $request, $id)
     {
         $transaction = $this->ownTransactions()->findOrFail($id);
 
         $month = $transaction->date->format('Y-m');
+        $filter = $request->input('filter');
         $transaction->delete();
 
-        return redirect()->route('transactions.index', ['month' => $month])
+        return redirect()->route('transactions.index', $this->indexParams($month, $filter))
             ->with('status', 'Transaction deleted.');
+    }
+
+    /**
+     * Query parameters for a redirect back to the transactions list, keeping the
+     * optional uncategorized filter active when it was carried by the form.
+     */
+    private function indexParams(string $month, ?string $filter): array
+    {
+        $params = ['month' => $month];
+
+        if ($filter === 'uncategorized') {
+            $params['filter'] = 'uncategorized';
+        }
+
+        return $params;
     }
 
     /**

@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Jobs\SyncBankAccount;
 use App\Models\BankAccount;
-use App\Services\BankSyncService;
 use App\Services\WoobClient;
 use App\Services\WoobException;
 use Illuminate\Http\Request;
@@ -184,12 +183,20 @@ class BankAccountController extends Controller
         // page polls, so a double click or two tabs could queue two jobs for
         // the same account (duplicate woob calls, and a firstOrCreate race on
         // the unique index would fail the job although the import succeeded).
-        if (in_array($account->sync_status, ['queued', 'running'], true)) {
+        // The claim is atomic (conditional update) so overlapping requests
+        // cannot both pass a read-then-write check. sync_status is nullable
+        // and NULL for never-synced accounts, which must count as claimable.
+        $claimed = BankAccount::where('id', $account->id)
+            ->where(fn ($q) => $q
+                ->whereNotIn('sync_status', ['queued', 'running'])
+                ->orWhereNull('sync_status'))
+            ->update(['sync_status' => 'queued', 'sync_result' => null]);
+
+        if ($claimed === 0) {
             return redirect()->route('profile')
                 ->with('status', "A sync is already in progress for this bank account ({$account->name}).");
         }
 
-        $account->update(['sync_status' => 'queued', 'sync_result' => null]);
         SyncBankAccount::dispatch($account->id);
 
         return redirect()->route('profile')

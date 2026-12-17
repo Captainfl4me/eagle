@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\BankAccount;
 use App\Models\Transaction;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 
 /**
@@ -66,18 +67,28 @@ class BankSyncService
                 ? (string) $op['id']
                 : hash('sha256', $date.'|'.$amount.'|'.$label);
 
-            $transaction = Transaction::firstOrCreate(
-                ['bank_account_id' => $account->id, 'external_id' => $externalId],
-                [
-                    // Imported transactions start uncategorized (budget_id null);
-                    // the user categorizes them on /transactions.
-                    'budget_id' => null,
-                    'date' => $date,
-                    'amount' => $amount,
-                    'is_credit' => $rawAmount > 0,
-                    'description' => $label !== null ? mb_substr((string) $label, 0, 255) : null,
-                ]
-            );
+            // firstOrCreate has a small race window when two syncs of the same
+            // account overlap (queue worker + cron): the unique index is the
+            // authoritative guard, so treat a violation as "already known".
+            try {
+                $transaction = Transaction::firstOrCreate(
+                    ['bank_account_id' => $account->id, 'external_id' => $externalId],
+                    [
+                        // Imported transactions start uncategorized (budget_id null);
+                        // the user categorizes them on /transactions.
+                        'budget_id' => null,
+                        'date' => $date,
+                        'amount' => $amount,
+                        'is_credit' => $rawAmount > 0,
+                        'description' => $label !== null ? mb_substr((string) $label, 0, 255) : null,
+                    ]
+                );
+            } catch (UniqueConstraintViolationException) {
+                $skipped++;
+                $this->reportProgress($progress, ++$treated, $total);
+
+                continue;
+            }
 
             $transaction->wasRecentlyCreated ? $imported++ : $skipped++;
             $this->reportProgress($progress, ++$treated, $total);

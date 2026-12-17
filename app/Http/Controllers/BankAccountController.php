@@ -180,6 +180,15 @@ class BankAccountController extends Controller
     {
         $account = BankAccount::where('user_id', Auth::id())->findOrFail($id);
 
+        // Server-side guard: the button is disabled client-side only while the
+        // page polls, so a double click or two tabs could queue two jobs for
+        // the same account (duplicate woob calls, and a firstOrCreate race on
+        // the unique index would fail the job although the import succeeded).
+        if (in_array($account->sync_status, ['queued', 'running'], true)) {
+            return redirect()->route('profile')
+                ->with('status', "A sync is already in progress for this bank account ({$account->name}).");
+        }
+
         $account->update(['sync_status' => 'queued', 'sync_result' => null]);
         SyncBankAccount::dispatch($account->id);
 

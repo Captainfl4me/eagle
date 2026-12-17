@@ -2,13 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\SyncBankAccount;
 use App\Models\BankAccount;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\BankSyncService;
 use App\Services\WoobClient;
 use App\Services\WoobException;
-use App\Jobs\SyncBankAccount;
-use App\Services\BankSyncService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -280,6 +280,19 @@ class BankAccountTest extends TestCase
         Queue::assertNotPushed(SyncBankAccount::class);
     }
 
+    public function test_sync_endpoint_rejects_a_sync_already_in_progress()
+    {
+        Queue::fake();
+        $account = BankAccount::factory()->create(['user_id' => $this->user->id, 'sync_status' => 'running']);
+
+        $response = $this->actingAs($this->user)->post(route('bank-accounts.sync', $account->id));
+
+        $response->assertRedirect(route('profile'));
+        $response->assertSessionHas('status', "A sync is already in progress for this bank account ({$account->name}).");
+        Queue::assertNotPushed(SyncBankAccount::class);
+        $this->assertSame('running', $account->fresh()->sync_status);
+    }
+
     public function test_sync_job_imports_transactions_and_reports_done()
     {
         $fake = new FakeWoobClient([
@@ -305,7 +318,7 @@ class BankAccountTest extends TestCase
 
     public function test_sync_job_records_woob_failures_on_the_account()
     {
-        $fake = new FakeWoobClient();
+        $fake = new FakeWoobClient;
         $fake->exception = new WoobException('woob exploded');
         $this->app->instance(WoobClient::class, $fake);
 
@@ -321,7 +334,7 @@ class BankAccountTest extends TestCase
 
     public function test_sync_job_hints_at_re_adding_the_account_when_woob_cannot_find_it()
     {
-        $fake = new FakeWoobClient();
+        $fake = new FakeWoobClient;
         $fake->exception = new WoobException('Error(eagle6): Account not found');
         $this->app->instance(WoobClient::class, $fake);
 
@@ -337,7 +350,7 @@ class BankAccountTest extends TestCase
 
     public function test_sync_job_ignores_deleted_accounts()
     {
-        $this->app->instance(WoobClient::class, new FakeWoobClient());
+        $this->app->instance(WoobClient::class, new FakeWoobClient);
 
         $account = BankAccount::factory()->create(['user_id' => $this->user->id]);
         $id = $account->id;

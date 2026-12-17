@@ -74,8 +74,10 @@
                 <p class="text-center text-muted">No transactions for {{ \Carbon\Carbon::parse($month.'-01')->format('F Y') }}.</p>
             @else
                 <div class="flex justify-between items-center p-3 border border-line rounded-lg bg-surface-alt text-sm">
-                    <span class="font-semibold">Total</span>
-                    <span class="font-semibold">${{ number_format($transactions->sum('amount'), 2) }}</span>
+                    <span class="font-semibold">Net total</span>
+                    <span class="font-semibold {{ $total < 0 ? 'text-red-600 dark:text-red-400' : ($total > 0 ? 'text-green-600 dark:text-green-400' : '') }}">
+                        {{ $total < 0 ? '−' : ($total > 0 ? '+' : '') }}${{ number_format(abs($total), 2) }}
+                    </span>
                 </div>
                 <ul class="space-y-2">
                     @foreach ($transactions as $t)

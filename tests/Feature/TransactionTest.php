@@ -61,6 +61,29 @@ class TransactionTest extends TestCase
         $response->assertDontSee('Weekly shop');
     }
 
+    public function test_index_shows_the_net_total_of_the_month()
+    {
+        $this->actingAs($this->user);
+
+        $bankAccount = BankAccount::factory()->create(['user_id' => $this->user->id]);
+        Transaction::create(['budget_id' => $this->rent->id, 'date' => '2024-01-02', 'amount' => 850]);
+        Transaction::create([
+            'budget_id' => null,
+            'bank_account_id' => $bankAccount->id,
+            'external_id' => 'salary',
+            'is_credit' => true,
+            'date' => '2024-01-01',
+            'amount' => 2000,
+        ]);
+
+        $response = $this->get(route('transactions.index', ['month' => '2024-01']));
+        $response->assertStatus(200);
+        $response->assertSee('Net total');
+        $response->assertSee('+$1,150.00');
+        // The old behaviour summed absolute values and was misleading with income.
+        $response->assertDontSee('$2,850.00');
+    }
+
     public function test_store_creates_a_categorized_transaction()
     {
         $this->actingAs($this->user);

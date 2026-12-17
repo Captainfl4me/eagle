@@ -29,10 +29,17 @@ class TransactionController extends Controller
             ->orderBy('name')
             ->get();
 
+        // Net total of the month: credits count positively, debits negatively
+        // (amounts are stored as absolute values + the is_credit flag).
+        $total = $transactions->sum(function ($t) {
+            return ($t->is_credit ? 1 : -1) * (float) $t->amount;
+        });
+
         return view('transactions.index', [
             'transactions' => $transactions,
             'budgets' => $budgets,
             'month' => $month,
+            'total' => $total,
             'prevMonth' => Carbon::parse($month.'-01')->subMonth()->format('Y-m'),
             'nextMonth' => Carbon::parse($month.'-01')->addMonth()->format('Y-m'),
         ]);

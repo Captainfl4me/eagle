@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\BankAccountController;
 use App\Http\Controllers\BudgetController;
+use App\Http\Controllers\CategoryRuleController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\LoginController;
 use App\Http\Controllers\ProfileController;
@@ -54,6 +55,14 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/transactions', [TransactionController::class, 'store'])->name('transactions.store');
     Route::patch('/transactions/{transaction}', [TransactionController::class, 'update'])->name('transactions.update');
     Route::delete('/transactions/{transaction}', [TransactionController::class, 'destroy'])->name('transactions.destroy');
+
+    // Category rule routes (protected by auth): auto-categorization of synced
+    // transactions by name, e.g. "super u" → Food. Managed from /category-rules.
+    Route::get('/category-rules', [CategoryRuleController::class, 'index'])->name('category-rules.index');
+    Route::post('/category-rules', [CategoryRuleController::class, 'store'])->name('category-rules.store');
+    Route::post('/category-rules/apply', [CategoryRuleController::class, 'apply'])->name('category-rules.apply');
+    Route::patch('/category-rules/{rule}', [CategoryRuleController::class, 'update'])->name('category-rules.update');
+    Route::delete('/category-rules/{rule}', [CategoryRuleController::class, 'destroy'])->name('category-rules.destroy');
 
     // Bank account routes (protected by auth; the list lives on the profile page).
     // Sync + account listing are throttled: they shell out to woob and hit external bank sites.

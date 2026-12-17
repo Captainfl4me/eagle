@@ -18,6 +18,7 @@ class BankSyncService
 {
     public function __construct(
         private WoobClient $woob,
+        private CategoryRuleService $categoryRules = new CategoryRuleService,
     ) {}
 
     /**
@@ -37,6 +38,11 @@ class BankSyncService
         $skipped = 0;
         $total = count($ops);
         $treated = 0;
+
+        // Auto-categorization rules of the account's owner, loaded once:
+        // newly imported transactions matching a rule are filed under its
+        // budget instead of starting uncategorized.
+        $rules = $this->categoryRules->rulesFor($account->user_id);
 
         foreach ($ops as $op) {
             $date = $op['date'] ?? $op['rdate'] ?? $op['vdate'] ?? null;
@@ -90,7 +96,16 @@ class BankSyncService
                 continue;
             }
 
-            $transaction->wasRecentlyCreated ? $imported++ : $skipped++;
+            if ($transaction->wasRecentlyCreated) {
+                $imported++;
+
+                $rule = $this->categoryRules->match($rules, $transaction->description);
+                if ($rule !== null) {
+                    $transaction->update(['budget_id' => $rule->budget_id]);
+                }
+            } else {
+                $skipped++;
+            }
             $this->reportProgress($progress, ++$treated, $total);
         }
 

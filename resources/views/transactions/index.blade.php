@@ -26,6 +26,7 @@
                    class="px-3 py-1 rounded-md border text-sm {{ $uncategorizedOnly ? 'border-line bg-surface hover:bg-surface-alt' : 'border-transparent bg-primary text-white' }}">All</a>
                 <a href="{{ route('transactions.index', ['month' => $month, 'filter' => 'uncategorized']) }}"
                    class="px-3 py-1 rounded-md border text-sm {{ $uncategorizedOnly ? 'border-transparent bg-primary text-white' : 'border-line bg-surface hover:bg-surface-alt' }}">Uncategorized only</a>
+                <a href="{{ route('category-rules.index') }}" class="ml-2 text-sm text-muted hover:underline">Categorization rules</a>
             </div>
 
             @if (session('status'))

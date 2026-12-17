@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\BankAccount;
 use App\Models\Budget;
 use App\Models\BudgetMonth;
 use App\Models\Transaction;
@@ -60,6 +61,132 @@ class TransactionTest extends TestCase
         $response->assertDontSee('Weekly shop');
     }
 
+    public function test_index_shows_the_net_total_of_the_month()
+    {
+        $this->actingAs($this->user);
+
+        $bankAccount = BankAccount::factory()->create(['user_id' => $this->user->id]);
+        Transaction::create(['budget_id' => $this->rent->id, 'date' => '2024-01-02', 'amount' => 850]);
+        Transaction::create([
+            'budget_id' => null,
+            'bank_account_id' => $bankAccount->id,
+            'external_id' => 'salary',
+            'is_credit' => true,
+            'date' => '2024-01-01',
+            'amount' => 2000,
+        ]);
+
+        $response = $this->get(route('transactions.index', ['month' => '2024-01']));
+        $response->assertStatus(200);
+        $response->assertSee('Net total');
+        $response->assertSee('+$1,150.00');
+        // The old behaviour summed absolute values and was misleading with income.
+        $response->assertDontSee('$2,850.00');
+    }
+
+    public function test_index_filter_shows_only_uncategorized_transactions()
+    {
+        $this->actingAs($this->user);
+
+        $bankAccount = BankAccount::factory()->create(['user_id' => $this->user->id]);
+        Transaction::create(['budget_id' => $this->rent->id, 'date' => '2024-01-02', 'amount' => 850, 'description' => 'Categorized rent payment']);
+        Transaction::create([
+            'budget_id' => null,
+            'bank_account_id' => $bankAccount->id,
+            'external_id' => 'op1',
+            'date' => '2024-01-03',
+            'amount' => 12.34,
+            'description' => 'Bakery',
+        ]);
+
+        $response = $this->get(route('transactions.index', ['month' => '2024-01', 'filter' => 'uncategorized']));
+        $response->assertStatus(200);
+        $response->assertSee('Bakery');
+        $response->assertDontSee('Categorized rent payment');
+        $response->assertDontSee('No uncategorized transactions');
+
+        // A month without uncategorized transactions shows the dedicated empty state.
+        $response = $this->get(route('transactions.index', ['month' => '2024-02', 'filter' => 'uncategorized']));
+        $response->assertSee('No uncategorized transactions');
+
+        // Without the filter, everything is listed.
+        $response = $this->get(route('transactions.index', ['month' => '2024-01']));
+        $response->assertSee('Categorized rent payment');
+        $response->assertSee('Bakery');
+    }
+
+    public function test_index_hides_the_add_transaction_form_behind_a_modal()
+    {
+        $this->actingAs($this->user);
+
+        $response = $this->get(route('transactions.index', ['month' => '2024-01']));
+        $response->assertStatus(200);
+
+        // The form only renders inside the modal, which starts closed.
+        $content = $response->getContent();
+        $this->assertStringContainsString('data-modal-open="add-transaction-modal"', $content);
+        $this->assertStringContainsString('id="add-transaction-modal"', $content);
+        $this->assertStringContainsString('data-modal hidden', $content);
+        $this->assertStringContainsString('js/modal.js', $content);
+    }
+
+    public function test_store_failure_reopens_the_add_transaction_modal()
+    {
+        $this->actingAs($this->user);
+
+        // No session access between the requests: it would age the flash data
+        // the index view needs (the assertions below cover the bag end to end).
+        $this->post(route('transactions.store', ['month' => '2024-01']), [
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-02-01',
+            'amount' => 10,
+        ]);
+
+        $response = $this->get(route('transactions.index', ['month' => '2024-01']));
+        $response->assertStatus(200);
+
+        // The modal renders open, with the validation errors inside it.
+        $content = $response->getContent();
+        $this->assertStringNotContainsString('data-modal hidden', $content);
+        $this->assertStringContainsString('must be a date before', $content);
+    }
+
+    public function test_update_failure_leaves_the_add_transaction_modal_closed()
+    {
+        $this->actingAs($this->user);
+
+        $transaction = Transaction::create(['budget_id' => $this->groceries->id, 'date' => '2024-01-15', 'amount' => 42.50]);
+
+        $this->patch(route('transactions.update', $transaction->id), ['amount' => 0]);
+
+        $response = $this->get(route('transactions.index', ['month' => '2024-01']));
+        $response->assertStatus(200);
+        $this->assertStringContainsString('data-modal hidden', $response->getContent());
+    }
+
+    public function test_update_and_destroy_preserve_the_uncategorized_filter()
+    {
+        $this->actingAs($this->user);
+
+        $bankAccount = BankAccount::factory()->create(['user_id' => $this->user->id]);
+        $transaction = Transaction::create([
+            'budget_id' => null,
+            'bank_account_id' => $bankAccount->id,
+            'external_id' => 'op1',
+            'date' => '2024-01-15',
+            'amount' => 42.50,
+        ]);
+
+        $this->patch(route('transactions.update', $transaction->id), [
+            'budget_id' => $this->groceries->id,
+            'amount' => 42.50,
+            'filter' => 'uncategorized',
+        ])->assertRedirect(route('transactions.index', ['month' => '2024-01', 'filter' => 'uncategorized']));
+
+        $this->delete(route('transactions.destroy', $transaction->id), ['filter' => 'uncategorized'])
+            ->assertRedirect(route('transactions.index', ['month' => '2024-01', 'filter' => 'uncategorized']));
+    }
+
     public function test_store_creates_a_categorized_transaction()
     {
         $this->actingAs($this->user);
@@ -90,7 +217,7 @@ class TransactionTest extends TestCase
             'amount' => 10,
         ]);
 
-        $response->assertSessionHasErrors('date');
+        $response->assertSessionHasErrorsIn('storeTransaction', 'date');
         $this->assertDatabaseCount('transactions', 0);
     }
 
@@ -104,7 +231,7 @@ class TransactionTest extends TestCase
             'amount' => 10,
         ]);
 
-        $response->assertSessionHasErrors('date');
+        $response->assertSessionHasErrorsIn('storeTransaction', 'date');
         $this->assertDatabaseCount('transactions', 0);
     }
 
@@ -120,7 +247,7 @@ class TransactionTest extends TestCase
             'amount' => 10,
         ]);
 
-        $response->assertSessionHasErrors('budget_id');
+        $response->assertSessionHasErrorsIn('storeTransaction', 'budget_id');
         $this->assertDatabaseCount('transactions', 0);
     }
 
@@ -170,6 +297,134 @@ class TransactionTest extends TestCase
             'date' => '2024-01-15',
             'amount' => 55,
             'description' => 'New',
+        ]);
+    }
+
+    public function test_update_can_recategorize_into_another_own_budget()
+    {
+        $this->actingAs($this->user);
+
+        $transaction = Transaction::create([
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-01-15',
+            'amount' => 42.50,
+        ]);
+
+        $this->patch(route('transactions.update', $transaction->id), [
+            'budget_id' => $this->rent->id,
+            'amount' => 42.50,
+        ])->assertRedirect(route('transactions.index', ['month' => '2024-01']));
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'budget_id' => $this->rent->id,
+            'date' => '2024-01-15',
+        ]);
+    }
+
+    public function test_update_rejects_another_users_budget_as_category()
+    {
+        $otherBudget = Budget::factory()->create(['user_id' => User::factory()->create()->id]);
+        $this->actingAs($this->user);
+
+        $transaction = Transaction::create([
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-01-15',
+            'amount' => 42.50,
+        ]);
+
+        $this->patch(route('transactions.update', $transaction->id), [
+            'budget_id' => $otherBudget->id,
+            'amount' => 42.50,
+        ])->assertSessionHasErrors('budget_id');
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'budget_id' => $this->groceries->id,
+        ]);
+    }
+
+    public function test_index_shows_uncategorized_synced_transactions_of_own_bank_account()
+    {
+        $this->actingAs($this->user);
+
+        $bankAccount = BankAccount::factory()->create(['user_id' => $this->user->id]);
+        Transaction::create([
+            'budget_id' => null,
+            'bank_account_id' => $bankAccount->id,
+            'external_id' => 'op1',
+            'date' => '2024-01-15',
+            'amount' => 42.50,
+            'description' => 'Synced bank op',
+        ]);
+
+        $response = $this->get(route('transactions.index', ['month' => '2024-01']));
+
+        $response->assertOk();
+        $response->assertSee('Synced bank op');
+        $response->assertSee('Uncategorized');
+    }
+
+    public function test_index_hides_other_users_uncategorized_transactions()
+    {
+        $other = User::factory()->create();
+        $otherAccount = BankAccount::factory()->create(['user_id' => $other->id]);
+        Transaction::create([
+            'budget_id' => null,
+            'bank_account_id' => $otherAccount->id,
+            'external_id' => 'op9',
+            'date' => '2024-01-15',
+            'amount' => 99,
+            'description' => 'Someone elses bank op',
+        ]);
+        $this->actingAs($this->user);
+
+        $this->get(route('transactions.index', ['month' => '2024-01']))
+            ->assertDontSee('Someone elses bank op');
+    }
+
+    public function test_update_can_categorize_an_uncategorized_transaction()
+    {
+        $this->actingAs($this->user);
+
+        $bankAccount = BankAccount::factory()->create(['user_id' => $this->user->id]);
+        $transaction = Transaction::create([
+            'budget_id' => null,
+            'bank_account_id' => $bankAccount->id,
+            'external_id' => 'op1',
+            'date' => '2024-01-15',
+            'amount' => 42.50,
+        ]);
+
+        $this->patch(route('transactions.update', $transaction->id), [
+            'budget_id' => $this->groceries->id,
+            'amount' => 42.50,
+        ])->assertRedirect(route('transactions.index', ['month' => '2024-01']));
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'budget_id' => $this->groceries->id,
+        ]);
+    }
+
+    public function test_update_can_uncategorize_a_transaction()
+    {
+        $this->actingAs($this->user);
+
+        $transaction = Transaction::create([
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-01-15',
+            'amount' => 42.50,
+        ]);
+
+        $this->patch(route('transactions.update', $transaction->id), [
+            'budget_id' => '',
+            'amount' => 42.50,
+        ])->assertRedirect(route('transactions.index', ['month' => '2024-01']));
+
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'budget_id' => null,
         ]);
     }
 

@@ -8,7 +8,6 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use App\Models\Budget;
 
 #[Fillable(['username', 'password'])]
 #[Hidden(['password', 'remember_token'])]
@@ -23,6 +22,14 @@ class User extends Authenticatable
     public function budgets()
     {
         return $this->hasMany(Budget::class);
+    }
+
+    /**
+     * Get the bank accounts owned by the user.
+     */
+    public function bankAccounts()
+    {
+        return $this->hasMany(BankAccount::class);
     }
 
     /**

@@ -21,9 +21,21 @@ class TransactionController extends Controller
         // Optional filter: show only the synced transactions not yet in a budget.
         $uncategorizedOnly = $request->query('filter') === 'uncategorized';
 
+        // Optional per-budget filter (?budget=ID); takes precedence over the
+        // uncategorized toggle. Unknown or foreign budgets 404 like every
+        // other owner-scoped resource.
+        $budgetFilter = null;
+        $budgetParam = $request->query('budget');
+        if (is_string($budgetParam) && $budgetParam !== '') {
+            $budgetFilter = Budget::where('user_id', Auth::id())->find($budgetParam);
+            abort_if($budgetFilter === null, 404);
+            $uncategorizedOnly = false;
+        }
+
         $transactions = $this->ownTransactions()
             ->with(['budget', 'bankAccount'])
-            ->when($uncategorizedOnly, fn ($q) => $q->whereNull('budget_id'))
+            ->when($budgetFilter, fn ($q) => $q->where('budget_id', $budgetFilter->id))
+            ->when(! $budgetFilter && $uncategorizedOnly, fn ($q) => $q->whereNull('budget_id'))
             ->whereBetween('date', [$monthStart, $monthEnd])
             ->orderBy('date', 'desc')
             ->orderBy('id', 'desc')
@@ -45,6 +57,7 @@ class TransactionController extends Controller
             'month' => $month,
             'total' => $total,
             'uncategorizedOnly' => $uncategorizedOnly,
+            'budgetFilter' => $budgetFilter,
             'prevMonth' => Carbon::parse($month.'-01')->subMonth()->format('Y-m'),
             'nextMonth' => Carbon::parse($month.'-01')->addMonth()->format('Y-m'),
         ]);
@@ -97,8 +110,9 @@ class TransactionController extends Controller
             'budget_id' => ['sometimes', 'nullable', 'integer'],
             'amount' => ['required', 'numeric', 'min:0.01'],
             'description' => ['nullable', 'string', 'max:255'],
-            // Carried by a hidden input so the filtered view survives a save.
+            // Carried by hidden inputs so the filtered view survives a save.
             'filter' => ['sometimes', 'string'],
+            'budget' => ['sometimes', 'nullable', 'integer'],
         ]);
 
         // Re-categorization is allowed (including un-categorizing, budget_id null),
@@ -118,8 +132,11 @@ class TransactionController extends Controller
             'description' => $data['description'] ?? null,
         ]);
 
-        return redirect()->route('transactions.index', $this->indexParams($transaction->date->format('Y-m'), $data['filter'] ?? null))
-            ->with('status', 'Transaction updated.');
+        return redirect()->route('transactions.index', $this->indexParams(
+            $transaction->date->format('Y-m'),
+            $data['filter'] ?? null,
+            isset($data['budget']) ? (int) $data['budget'] : null,
+        ))->with('status', 'Transaction updated.');
     }
 
     /**
@@ -131,22 +148,31 @@ class TransactionController extends Controller
 
         $month = $transaction->date->format('Y-m');
         $filter = $request->input('filter');
+        $budget = $request->input('budget');
         $transaction->delete();
 
-        return redirect()->route('transactions.index', $this->indexParams($month, $filter))
-            ->with('status', 'Transaction deleted.');
+        return redirect()->route('transactions.index', $this->indexParams(
+            $month,
+            is_string($filter) ? $filter : null,
+            is_numeric($budget) ? (int) $budget : null,
+        ))->with('status', 'Transaction deleted.');
     }
 
     /**
-     * Query parameters for a redirect back to the transactions list, keeping the
-     * optional uncategorized filter active when it was carried by the form.
+     * Query parameters for a redirect back to the transactions list, keeping
+     * the optional filters (uncategorized toggle, per-budget) active when
+     * they were carried by the form.
      */
-    private function indexParams(string $month, ?string $filter): array
+    private function indexParams(string $month, ?string $filter, ?int $budgetId = null): array
     {
         $params = ['month' => $month];
 
         if ($filter === 'uncategorized') {
             $params['filter'] = 'uncategorized';
+        }
+
+        if ($budgetId !== null) {
+            $params['budget'] = $budgetId;
         }
 
         return $params;

@@ -59,11 +59,12 @@ class BudgetRoutesTest extends TestCase
         ]);
 
         // Latest (Feb 2026) budgeted vs realized for the cash-flow chart.
+        // Realized comes from the categorized transactions now.
         $housing->months()->create([
             'month' => '2026-02-01',
             'budgeted_amount' => 2000,
-            'realized_amount' => 1750,
         ]);
+        $this->realize($housing, '2026-02-15', 1750);
 
         $response = $this->actingAs($user)->get('/');
         $response->assertStatus(200);

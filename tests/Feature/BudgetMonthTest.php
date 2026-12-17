@@ -25,7 +25,6 @@ class BudgetMonthTest extends TestCase
         $response = $this->post(route('budgets.updateMonth', $budget), [
             'month' => '2024-01-01',
             'budgeted_amount' => 1100,
-            'realized_amount' => 0,
         ]);
 
         $response->assertRedirect(route('budgets.show', $budget));
@@ -50,7 +49,6 @@ class BudgetMonthTest extends TestCase
         $response = $this->post(route('budgets.updateMonth', $budget), [
             'month' => '2024-03-01',
             'budgeted_amount' => 1200,
-            'realized_amount' => 0,
         ]);
 
         $response->assertSessionHasErrors('month');
@@ -60,7 +58,7 @@ class BudgetMonthTest extends TestCase
         ]);
     }
 
-    public function test_cannot_create_month_without_amounts()
+    public function test_cannot_create_month_without_budgeted_amount()
     {
         $user = User::factory()->create();
         $this->actingAs($user);
@@ -76,7 +74,7 @@ class BudgetMonthTest extends TestCase
             // missing amounts
         ]);
 
-        $response->assertSessionHasErrors(['budgeted_amount', 'realized_amount']);
+        $response->assertSessionHasErrors(['budgeted_amount']);
     }
 
     public function test_budgeted_amount_prefills_from_previous_month()
@@ -93,7 +91,6 @@ class BudgetMonthTest extends TestCase
         $this->post(route('budgets.updateMonth', $budget), [
             'month' => '2024-01-01',
             'budgeted_amount' => 200,
-            'realized_amount' => 100,
         ]);
 
         // February has no record yet: budgeted amount pre-fills with January's value.
@@ -131,12 +128,10 @@ class BudgetMonthTest extends TestCase
         $this->post(route('budgets.updateMonth', $budget), [
             'month' => '2024-01-01',
             'budgeted_amount' => 200,
-            'realized_amount' => 100,
         ]);
         $this->post(route('budgets.updateMonth', $budget), [
             'month' => '2024-02-01',
             'budgeted_amount' => 300,
-            'realized_amount' => 250,
         ]);
 
         // February exists with its own stored value: show it, not January's.

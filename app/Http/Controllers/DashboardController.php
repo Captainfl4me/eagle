@@ -30,11 +30,12 @@ class DashboardController extends Controller
                 $budget->negative_months = $calculator->negativeMonths($budget);
 
                 // Latest recorded month's budgeted vs realized amounts (for the
-                // cash-flow chart). Uses the newest month that actually exists so
+                // cash-flow chart). Realized is computed from the categorized
+                // transactions; uses the newest month that actually exists so
                 // the chart always reflects real data.
                 $latestMonth = $budget->months()->latest('month')->first();
                 $budget->budgeted = $latestMonth ? (float) $latestMonth->budgeted_amount : 0.0;
-                $budget->realized = $latestMonth ? (float) $latestMonth->realized_amount : 0.0;
+                $budget->realized = $latestMonth ? $calculator->realizedAtMonth($budget, $latestMonth->month) : 0.0;
                 $budget->cashflow_month = $latestMonth?->month;
 
                 return $budget;

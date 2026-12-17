@@ -64,7 +64,6 @@ class DashboardXssTest extends TestCase
         $budget->months()->create([
             'month' => '2026-01-01',
             'budgeted_amount' => 100,
-            'realized_amount' => 0,
         ]);
 
         return $this->actingAs($user)->get('/');

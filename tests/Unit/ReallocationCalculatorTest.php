@@ -32,8 +32,10 @@ class ReallocationCalculatorTest extends TestCase
         $recipient = Budget::create(['user_id' => $this->user()->id, 'name' => 'Recipient', 'start_month' => '2024-01-01', 'start_amount' => 1000]);
         $source = Budget::create(['user_id' => $this->user()->id, 'name' => 'Source', 'start_month' => '2024-01-01', 'start_amount' => 500]);
 
-        BudgetMonth::create(['budget_id' => $recipient->id, 'month' => '2024-01-01', 'budgeted_amount' => 300, 'realized_amount' => 200]);
-        BudgetMonth::create(['budget_id' => $recipient->id, 'month' => '2024-02-01', 'budgeted_amount' => 400, 'realized_amount' => 500]);
+        BudgetMonth::create(['budget_id' => $recipient->id, 'month' => '2024-01-01', 'budgeted_amount' => 300]);
+        BudgetMonth::create(['budget_id' => $recipient->id, 'month' => '2024-02-01', 'budgeted_amount' => 400]);
+        $this->realize($recipient, '2024-01-15', 200);
+        $this->realize($recipient, '2024-02-15', 500);
 
         // Baseline (no reallocations): Jan = 1000 + 100 = 1100; Feb = 1100 - 100 = 1000
         $this->assertSame(1100.00, $calculator->tailTotal($recipient, Carbon::parse('2024-01-01')));
@@ -60,9 +62,12 @@ class ReallocationCalculatorTest extends TestCase
         $calculator = $this->calculator();
 
         $budget = Budget::create(['user_id' => $this->user()->id, 'name' => 'B', 'start_month' => '2024-01-01', 'start_amount' => 1000]);
-        BudgetMonth::create(['budget_id' => $budget->id, 'month' => '2024-01-01', 'budgeted_amount' => 100, 'realized_amount' => 200]); // total 900 (positive)
-        BudgetMonth::create(['budget_id' => $budget->id, 'month' => '2024-02-01', 'budgeted_amount' => 0, 'realized_amount' => 1000]); // total -100 (negative)
-        BudgetMonth::create(['budget_id' => $budget->id, 'month' => '2024-03-01', 'budgeted_amount' => 0, 'realized_amount' => 500]); // total -1500 (negative)
+        BudgetMonth::create(['budget_id' => $budget->id, 'month' => '2024-01-01', 'budgeted_amount' => 100]); // total 900 (positive)
+        BudgetMonth::create(['budget_id' => $budget->id, 'month' => '2024-02-01', 'budgeted_amount' => 0]); // total -100 (negative)
+        BudgetMonth::create(['budget_id' => $budget->id, 'month' => '2024-03-01', 'budgeted_amount' => 0]); // total -600 (negative)
+        $this->realize($budget, '2024-01-15', 200);
+        $this->realize($budget, '2024-02-15', 1000);
+        $this->realize($budget, '2024-03-15', 500);
 
         $negatives = $calculator->negativeMonths($budget);
 

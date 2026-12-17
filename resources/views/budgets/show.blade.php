@@ -41,7 +41,7 @@
                                 <p class="mt-1 text-sm text-red-600 dark:text-red-400">{{ $message }}</p>
                             @enderror
                         </div>
-                        <p class="text-sm text-muted">Sets the budgeted amount on every month of the range; realized amounts are left unchanged.</p>
+                        <p class="text-sm text-muted">Sets the budgeted amount on every month of the range.</p>
                         <button type="submit" class="w-full bg-primary hover:bg-secondary text-white font-bold py-2 px-4 rounded transition-colors">
                             Apply to month range
                         </button>
@@ -53,6 +53,8 @@
             <div class="flex justify-between items-start gap-4">
                 <a href="{{ route('budgets.index') }}" class="text-sm text-muted hover:text-text">← Back to Budgets</a>
                 <h1 class="text-2xl font-bold text-center flex-1">{{ $budget->name }}</h1>
+                <a href="{{ route('transactions.index', ['month' => $currentMonth->format('Y-m'), 'budget' => $budget->id]) }}"
+                   class="clickable px-3 py-1.5 rounded-md bg-primary text-white text-sm font-medium hover:opacity-90 whitespace-nowrap">View transactions</a>
             </div>
 
             @if (session('status'))
@@ -108,8 +110,12 @@
                     </div>
                     <div>
                         <label class="block text-sm font-medium">Realized Amount</label>
-                        <input type="number" step="0.01" name="realized_amount" value="{{ old('realized_amount', optional($monthRecord)->realized_amount ?? '') }}"
-                               class="mt-1 block w-full rounded-md border border-line bg-surface text-text shadow-sm focus:outline-none focus:ring-2 focus:ring-primary" required />
+                        <p class="mt-1 block w-full rounded-md border border-line bg-surface-alt text-muted px-3 py-2">{{ $realized < 0 ? '−' : '' }}${{ number_format(abs($realized), 2) }}</p>
+                        @if ($monthRecord !== null)
+                            <p class="text-xs text-muted mt-1">Computed from the transactions categorized into this budget (debits minus credits) — categorize transactions on the <a href="{{ route('transactions.index', ['month' => $currentMonth->format('Y-m'), 'budget' => $budget->id]) }}" class="text-primary hover:underline">transactions page</a>.</p>
+                        @else
+                            <p class="text-xs text-muted mt-1">Computed from this month's categorized transactions, but <strong>not counted in the total above</strong> yet: save this month below to create its record and include it.</p>
+                        @endif
                     </div>
                     <button type="submit" class="w-full bg-primary hover:bg-secondary text-white font-bold py-2 px-4 rounded transition-colors">
                         Save Month

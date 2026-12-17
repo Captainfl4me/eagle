@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\Budget;
 use App\Models\BudgetMonth;
 use App\Models\User;
+use App\Services\BudgetCalculator;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -38,7 +40,7 @@ class BudgetRangeTest extends TestCase
         }
     }
 
-    public function test_range_update_keeps_existing_realized_amounts()
+    public function test_range_update_leaves_realized_untouched()
     {
         $user = User::factory()->create();
         $budget = Budget::factory()->create([
@@ -47,10 +49,13 @@ class BudgetRangeTest extends TestCase
             'start_amount' => 1000,
         ]);
 
+        // Realized comes from the categorized transactions, not from a
+        // stored column: file 350 of January spending.
+        $this->realize($budget, '2024-01-15', 350);
+
         $this->actingAs($user)->post(route('budgets.updateMonth', $budget->id), [
             'month' => '2024-01-01',
             'budgeted_amount' => 400,
-            'realized_amount' => 350,
         ]);
 
         $this->actingAs($user)->post(route('budgets.updateMonthsRange', $budget->id), [
@@ -59,18 +64,22 @@ class BudgetRangeTest extends TestCase
             'budgeted_amount' => 500,
         ]);
 
+        // The range update only touches budgeted amounts...
         $this->assertDatabaseHas('budget_months', [
             'budget_id' => $budget->id,
             'month' => '2024-01-01 00:00:00',
             'budgeted_amount' => 500,
-            'realized_amount' => 350,
         ]);
         $this->assertDatabaseHas('budget_months', [
             'budget_id' => $budget->id,
             'month' => '2024-02-01 00:00:00',
             'budgeted_amount' => 500,
-            'realized_amount' => 0,
         ]);
+
+        // ...and realized keeps coming from the transactions.
+        $calculator = app(BudgetCalculator::class);
+        $this->assertSame(350.0, $calculator->realizedAtMonth($budget, Carbon::parse('2024-01-01')));
+        $this->assertSame(0.0, $calculator->realizedAtMonth($budget, Carbon::parse('2024-02-01')));
     }
 
     public function test_range_must_be_contiguous_with_existing_months()

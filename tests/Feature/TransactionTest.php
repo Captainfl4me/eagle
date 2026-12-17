@@ -7,6 +7,8 @@ use App\Models\Budget;
 use App\Models\BudgetMonth;
 use App\Models\Transaction;
 use App\Models\User;
+use App\Services\BudgetCalculator;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -187,6 +189,55 @@ class TransactionTest extends TestCase
             ->assertRedirect(route('transactions.index', ['month' => '2024-01', 'filter' => 'uncategorized']));
     }
 
+    public function test_index_budget_filter_shows_only_that_budgets_transactions()
+    {
+        $this->actingAs($this->user);
+
+        Transaction::create(['budget_id' => $this->groceries->id, 'date' => '2024-01-15', 'amount' => 42.50, 'description' => 'Weekly shop']);
+        Transaction::create(['budget_id' => $this->rent->id, 'date' => '2024-01-02', 'amount' => 850, 'description' => 'Monthly rent']);
+
+        $response = $this->get(route('transactions.index', ['month' => '2024-01', 'budget' => $this->groceries->id]));
+
+        $response->assertStatus(200);
+        $response->assertSee('Weekly shop');
+        $response->assertDontSee('Monthly rent');
+
+        // Without the filter, both are listed.
+        $response = $this->get(route('transactions.index', ['month' => '2024-01']));
+        $response->assertSee('Weekly shop');
+        $response->assertSee('Monthly rent');
+    }
+
+    public function test_index_budget_filter_rejects_a_foreign_budget()
+    {
+        $other = User::factory()->create();
+        $foreignBudget = Budget::factory()->create(['user_id' => $other->id, 'start_month' => '2024-01-01']);
+
+        $this->actingAs($this->user)
+            ->get(route('transactions.index', ['month' => '2024-01', 'budget' => $foreignBudget->id]))
+            ->assertNotFound();
+    }
+
+    public function test_update_and_destroy_preserve_the_budget_filter()
+    {
+        $this->actingAs($this->user);
+
+        $transaction = Transaction::create([
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-01-15',
+            'amount' => 42.50,
+        ]);
+
+        $this->patch(route('transactions.update', $transaction->id), [
+            'budget_id' => $this->groceries->id,
+            'amount' => 42.50,
+            'budget' => $this->groceries->id,
+        ])->assertRedirect(route('transactions.index', ['month' => '2024-01', 'budget' => $this->groceries->id]));
+
+        $this->delete(route('transactions.destroy', $transaction->id), ['budget' => $this->groceries->id])
+            ->assertRedirect(route('transactions.index', ['month' => '2024-01', 'budget' => $this->groceries->id]));
+    }
+
     public function test_store_creates_a_categorized_transaction()
     {
         $this->actingAs($this->user);
@@ -251,7 +302,7 @@ class TransactionTest extends TestCase
         $this->assertDatabaseCount('transactions', 0);
     }
 
-    public function test_transactions_do_not_affect_realized_amounts()
+    public function test_transactions_drive_the_realized_amount()
     {
         $this->actingAs($this->user);
 
@@ -259,7 +310,6 @@ class TransactionTest extends TestCase
             'budget_id' => $this->groceries->id,
             'month' => '2024-01-01',
             'budgeted_amount' => 300,
-            'realized_amount' => 200,
         ]);
 
         $this->post(route('transactions.store', ['month' => '2024-01']), [
@@ -268,11 +318,14 @@ class TransactionTest extends TestCase
             'amount' => 50,
         ]);
 
-        $this->assertDatabaseHas('budget_months', [
-            'budget_id' => $this->groceries->id,
-            'budgeted_amount' => 300,
-            'realized_amount' => 200,
-        ]);
+        // Realized is computed from the categorized transactions, not stored:
+        // the 50 debit files 50, and a 20 credit (refund) reduces it to 30.
+        $this->realize($this->groceries, '2024-01-21', 20, isCredit: true);
+
+        $calculator = app(BudgetCalculator::class);
+        $this->assertSame(30.0, $calculator->realizedAtMonth($this->groceries, Carbon::parse('2024-01-01')));
+        // Envelope: start 500 + (budgeted 300 - realized 30) = 770.
+        $this->assertSame(770.0, $calculator->tailTotal($this->groceries, Carbon::parse('2024-01-31')));
     }
 
     public function test_update_changes_amount_and_description_but_not_date()

@@ -15,17 +15,32 @@
 
             <!-- Month navigation -->
             <div class="flex items-center justify-between gap-2">
-                <a href="{{ route('transactions.index', array_filter(['month' => $prevMonth, 'filter' => $uncategorizedOnly ? 'uncategorized' : null])) }}" class="px-3 py-1 rounded-md border border-line bg-surface hover:bg-surface-alt text-sm">&larr; {{ \Carbon\Carbon::parse($prevMonth.'-01')->format('M Y') }}</a>
+                <a href="{{ route('transactions.index', array_filter(['month' => $prevMonth, 'filter' => $uncategorizedOnly ? 'uncategorized' : null, 'budget' => $budgetFilter?->id])) }}" class="px-3 py-1 rounded-md border border-line bg-surface hover:bg-surface-alt text-sm">&larr; {{ \Carbon\Carbon::parse($prevMonth.'-01')->format('M Y') }}</a>
                 <span class="font-semibold">{{ \Carbon\Carbon::parse($month.'-01')->format('F Y') }}</span>
-                <a href="{{ route('transactions.index', array_filter(['month' => $nextMonth, 'filter' => $uncategorizedOnly ? 'uncategorized' : null])) }}" class="px-3 py-1 rounded-md border border-line bg-surface hover:bg-surface-alt text-sm">{{ \Carbon\Carbon::parse($nextMonth.'-01')->format('M Y') }} &rarr;</a>
+                <a href="{{ route('transactions.index', array_filter(['month' => $nextMonth, 'filter' => $uncategorizedOnly ? 'uncategorized' : null, 'budget' => $budgetFilter?->id])) }}" class="px-3 py-1 rounded-md border border-line bg-surface hover:bg-surface-alt text-sm">{{ \Carbon\Carbon::parse($nextMonth.'-01')->format('M Y') }} &rarr;</a>
             </div>
 
             <!-- Filter toggle: all transactions, or only those awaiting categorization -->
-            <div class="flex items-center justify-center gap-2 text-sm">
+            <div class="flex flex-wrap items-center justify-center gap-2 text-sm">
                 <a href="{{ route('transactions.index', ['month' => $month]) }}"
-                   class="px-3 py-1 rounded-md border text-sm {{ $uncategorizedOnly ? 'border-line bg-surface hover:bg-surface-alt' : 'border-transparent bg-primary text-white' }}">All</a>
+                   class="px-3 py-1 rounded-md border text-sm {{ ! $uncategorizedOnly && ! $budgetFilter ? 'border-transparent bg-primary text-white' : 'border-line bg-surface hover:bg-surface-alt' }}">All</a>
                 <a href="{{ route('transactions.index', ['month' => $month, 'filter' => 'uncategorized']) }}"
                    class="px-3 py-1 rounded-md border text-sm {{ $uncategorizedOnly ? 'border-transparent bg-primary text-white' : 'border-line bg-surface hover:bg-surface-alt' }}">Uncategorized only</a>
+
+                <!-- Per-budget filter: GET form, no JS required (data-autosubmit
+                     in public/js/autosubmit.js submits on change when JS runs) -->
+                <form method="GET" action="{{ route('transactions.index') }}" class="flex items-center gap-1">
+                    <input type="hidden" name="month" value="{{ $month }}" />
+                    <select name="budget" data-autosubmit aria-label="Filter by budget"
+                            class="px-2 py-1 rounded-md border text-sm {{ $budgetFilter ? 'border-transparent bg-primary text-white' : 'border-line bg-surface' }}">
+                        <option value="" @selected(! $budgetFilter)>All budgets</option>
+                        @foreach ($budgets as $b)
+                            <option value="{{ $b->id }}" @selected($budgetFilter?->id === $b->id)>{{ $b->name }}</option>
+                        @endforeach
+                    </select>
+                    <button type="submit" class="clickable px-2 py-1 rounded-md border border-line bg-surface hover:bg-surface-alt text-sm">Filter</button>
+                </form>
+
                 <a href="{{ route('category-rules.index') }}" class="ml-2 text-sm text-muted hover:underline">Categorization rules</a>
             </div>
 
@@ -96,6 +111,9 @@
                                 @if ($uncategorizedOnly)
                                     <input type="hidden" name="filter" value="uncategorized" />
                                 @endif
+                                @if ($budgetFilter)
+                                    <input type="hidden" name="budget" value="{{ $budgetFilter->id }}" />
+                                @endif
                                 <span class="sr-only">Edit transaction</span>
                                 <select name="budget_id" aria-label="Budget"
                                         class="rounded-md border border-line bg-surface text-text shadow-sm text-sm">
@@ -117,6 +135,9 @@
                                 @method('DELETE')
                                 @if ($uncategorizedOnly)
                                     <input type="hidden" name="filter" value="uncategorized" />
+                                @endif
+                                @if ($budgetFilter)
+                                    <input type="hidden" name="budget" value="{{ $budgetFilter->id }}" />
                                 @endif
                                 <button type="submit" class="inline-block px-2 py-1 select-none text-sm text-red-600 dark:text-red-400 hover:underline">Delete</button>
                             </form>
@@ -187,5 +208,6 @@
         @endunless
 
         <script src="{{ asset('js/modal.js') }}" defer></script>
+        <script src="{{ asset('js/autosubmit.js') }}" defer></script>
     </body>
 </html>

@@ -19,7 +19,8 @@ class ReallocationTest extends TestCase
         $this->actingAs($user);
 
         $recipient = Budget::factory()->create(['user_id' => $user->id, 'start_month' => '2024-01-01', 'start_amount' => 1000]);
-        BudgetMonth::create(['budget_id' => $recipient->id, 'month' => '2024-01-01', 'budgeted_amount' => 300, 'realized_amount' => 200]);
+        BudgetMonth::create(['budget_id' => $recipient->id, 'month' => '2024-01-01', 'budgeted_amount' => 300]);
+        $this->realize($recipient, '2024-01-15', 200);
 
         $response = $this->get(route('budgets.show', $recipient->id));
         $response->assertStatus(200);
@@ -69,8 +70,10 @@ class ReallocationTest extends TestCase
         $this->actingAs($user);
 
         $budget = Budget::factory()->create(['user_id' => $user->id, 'start_month' => '2024-01-01', 'start_amount' => 1000]);
-        BudgetMonth::create(['budget_id' => $budget->id, 'month' => '2024-01-01', 'budgeted_amount' => 100, 'realized_amount' => 200]); // 900
-        BudgetMonth::create(['budget_id' => $budget->id, 'month' => '2024-02-01', 'budgeted_amount' => 0, 'realized_amount' => 1000]); // -100
+        BudgetMonth::create(['budget_id' => $budget->id, 'month' => '2024-01-01', 'budgeted_amount' => 100]); // 900
+        BudgetMonth::create(['budget_id' => $budget->id, 'month' => '2024-02-01', 'budgeted_amount' => 0]); // -100
+        $this->realize($budget, '2024-01-15', 200);
+        $this->realize($budget, '2024-02-15', 1000);
 
         $response = $this->get(route('budgets.show', $budget->id));
         $response->assertSee('Alert');
@@ -396,7 +399,8 @@ class ReallocationTest extends TestCase
         $this->actingAs($user);
 
         $budget = Budget::factory()->create(['user_id' => $user->id, 'name' => 'Negative Budget', 'start_month' => '2024-01-01', 'start_amount' => 1000]);
-        BudgetMonth::create(['budget_id' => $budget->id, 'month' => '2024-01-01', 'budgeted_amount' => 0, 'realized_amount' => 1500]); // envelope = -500
+        BudgetMonth::create(['budget_id' => $budget->id, 'month' => '2024-01-01', 'budgeted_amount' => 0]); // envelope = -500
+        $this->realize($budget, '2024-01-15', 1500);
         $source = Budget::factory()->create(['user_id' => $user->id, 'name' => 'Source Budget', 'start_month' => '2024-01-01', 'start_amount' => 500]);
 
         // Alert shows on the dashboard while the envelope is negative.
@@ -436,7 +440,8 @@ class ReallocationTest extends TestCase
         Budget::factory()->create(['user_id' => $user->id, 'name' => 'Rich Budget', 'start_month' => '2024-01-01', 'start_amount' => 2000]);
         Budget::factory()->create(['user_id' => $user->id, 'name' => 'Mid Budget', 'start_month' => '2024-01-01', 'start_amount' => 500]);
         $poor = Budget::factory()->create(['user_id' => $user->id, 'name' => 'Poor Budget', 'start_month' => '2024-01-01', 'start_amount' => 100]);
-        BudgetMonth::create(['budget_id' => $poor->id, 'month' => '2024-01-01', 'budgeted_amount' => 0, 'realized_amount' => 200]); // net = -100
+        BudgetMonth::create(['budget_id' => $poor->id, 'month' => '2024-01-01', 'budgeted_amount' => 0]); // net = -100
+        $this->realize($poor, '2024-01-15', 200);
 
         $response = $this->get(route('budgets.show', $recipient->id));
         $response->assertStatus(200);

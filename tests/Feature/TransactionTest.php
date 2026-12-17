@@ -115,6 +115,55 @@ class TransactionTest extends TestCase
         $response->assertSee('Bakery');
     }
 
+    public function test_index_hides_the_add_transaction_form_behind_a_modal()
+    {
+        $this->actingAs($this->user);
+
+        $response = $this->get(route('transactions.index', ['month' => '2024-01']));
+        $response->assertStatus(200);
+
+        // The form only renders inside the modal, which starts closed.
+        $content = $response->getContent();
+        $this->assertStringContainsString('data-modal-open="add-transaction-modal"', $content);
+        $this->assertStringContainsString('id="add-transaction-modal"', $content);
+        $this->assertStringContainsString('data-modal hidden', $content);
+        $this->assertStringContainsString('js/modal.js', $content);
+    }
+
+    public function test_store_failure_reopens_the_add_transaction_modal()
+    {
+        $this->actingAs($this->user);
+
+        // No session access between the requests: it would age the flash data
+        // the index view needs (the assertions below cover the bag end to end).
+        $this->post(route('transactions.store', ['month' => '2024-01']), [
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-02-01',
+            'amount' => 10,
+        ]);
+
+        $response = $this->get(route('transactions.index', ['month' => '2024-01']));
+        $response->assertStatus(200);
+
+        // The modal renders open, with the validation errors inside it.
+        $content = $response->getContent();
+        $this->assertStringNotContainsString('data-modal hidden', $content);
+        $this->assertStringContainsString('must be a date before', $content);
+    }
+
+    public function test_update_failure_leaves_the_add_transaction_modal_closed()
+    {
+        $this->actingAs($this->user);
+
+        $transaction = Transaction::create(['budget_id' => $this->groceries->id, 'date' => '2024-01-15', 'amount' => 42.50]);
+
+        $this->patch(route('transactions.update', $transaction->id), ['amount' => 0]);
+
+        $response = $this->get(route('transactions.index', ['month' => '2024-01']));
+        $response->assertStatus(200);
+        $this->assertStringContainsString('data-modal hidden', $response->getContent());
+    }
+
     public function test_update_and_destroy_preserve_the_uncategorized_filter()
     {
         $this->actingAs($this->user);
@@ -168,7 +217,7 @@ class TransactionTest extends TestCase
             'amount' => 10,
         ]);
 
-        $response->assertSessionHasErrors('date');
+        $response->assertSessionHasErrorsIn('storeTransaction', 'date');
         $this->assertDatabaseCount('transactions', 0);
     }
 
@@ -182,7 +231,7 @@ class TransactionTest extends TestCase
             'amount' => 10,
         ]);
 
-        $response->assertSessionHasErrors('date');
+        $response->assertSessionHasErrorsIn('storeTransaction', 'date');
         $this->assertDatabaseCount('transactions', 0);
     }
 
@@ -198,7 +247,7 @@ class TransactionTest extends TestCase
             'amount' => 10,
         ]);
 
-        $response->assertSessionHasErrors('budget_id');
+        $response->assertSessionHasErrorsIn('storeTransaction', 'budget_id');
         $this->assertDatabaseCount('transactions', 0);
     }
 

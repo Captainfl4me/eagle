@@ -58,7 +58,9 @@ class TransactionController extends Controller
         $month = $this->normalizeMonth($request->query('month'));
         [$monthStart, $monthEnd] = $this->monthBounds($month);
 
-        $data = $request->validate([
+        // Scoped to a named bag so the add-transaction modal can reopen on a
+        // failed store without reacting to inline edit errors (default bag).
+        $data = $request->validateWithBag('storeTransaction', [
             'budget_id' => ['required', 'integer'],
             'date' => ['required', 'date_format:Y-m-d', "after_or_equal:{$monthStart}", "before_or_equal:{$monthEnd}"],
             'amount' => ['required', 'numeric', 'min:0.01'],
@@ -69,7 +71,7 @@ class TransactionController extends Controller
         $budget = Budget::where('user_id', Auth::id())->find($data['budget_id']);
         if (! $budget) {
             return redirect()->back()
-                ->withErrors(['budget_id' => 'The selected budget is invalid.'])
+                ->withErrors(['budget_id' => 'The selected budget is invalid.'], 'storeTransaction')
                 ->withInput();
         }
 

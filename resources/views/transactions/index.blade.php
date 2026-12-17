@@ -42,40 +42,14 @@
                 </div>
             @endif
 
-            <!-- Add a transaction (categorized against an existing budget) -->
+            <!-- Add a transaction (categorized against an existing budget), in a modal -->
             @if ($budgets->isEmpty())
                 <p class="text-center text-muted">Create a budget first to categorize transactions.</p>
             @else
-                <form method="POST" action="{{ route('transactions.store', ['month' => $month]) }}" class="space-y-3 p-4 border border-line rounded-lg bg-surface">
-                    @csrf
-                    <div class="grid grid-cols-2 gap-3">
-                        <label class="text-sm space-y-1">
-                            <span class="text-muted">Budget (category)</span>
-                            <select name="budget_id" required class="w-full rounded-md border border-line bg-surface text-text shadow-sm text-sm">
-                                @foreach ($budgets as $budget)
-                                    <option value="{{ $budget->id }}" @selected(old('budget_id') == $budget->id)>{{ $budget->name }}</option>
-                                @endforeach
-                            </select>
-                        </label>
-                        <label class="text-sm space-y-1">
-                            <span class="text-muted">Date</span>
-                            <input type="date" name="date" value="{{ old('date', $month.'-01') }}" required
-                                   min="{{ $month }}-01" max="{{ \Carbon\Carbon::parse($month.'-01')->endOfMonth()->format('Y-m-d') }}"
-                                   class="w-full rounded-md border border-line bg-surface text-text shadow-sm text-sm" />
-                        </label>
-                        <label class="text-sm space-y-1">
-                            <span class="text-muted">Amount</span>
-                            <input type="number" step="0.01" min="0.01" name="amount" value="{{ old('amount') }}" required
-                                   class="w-full rounded-md border border-line bg-surface text-text shadow-sm text-sm" />
-                        </label>
-                        <label class="text-sm space-y-1">
-                            <span class="text-muted">Description</span>
-                            <input type="text" name="description" value="{{ old('description') }}" maxlength="255"
-                                   class="w-full rounded-md border border-line bg-surface text-text shadow-sm text-sm" />
-                        </label>
-                    </div>
-                    <button type="submit" class="w-full px-3 py-2 rounded-md bg-primary text-white text-sm font-medium hover:opacity-90">Add transaction</button>
-                </form>
+                <div class="text-center">
+                    <button type="button" data-modal-open="add-transaction-modal"
+                            class="clickable px-3 py-1.5 rounded-md bg-primary text-white text-sm font-medium hover:opacity-90">Add transaction</button>
+                </div>
             @endif
 
             @if ($transactions->isEmpty())
@@ -150,5 +124,67 @@
                 </ul>
             @endif
         </div>
+
+        {{-- Add-transaction modal: opened by the button above (public/js/modal.js is
+             CSP-safe, like confirm.js). Rendered already open when the store form
+             failed validation, so the user lands back inside it with the errors. --}}
+        @unless ($budgets->isEmpty())
+            <div id="add-transaction-modal" data-modal {{ $errors->hasBag('storeTransaction') ? '' : 'hidden' }}
+                 class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                <div class="w-full max-w-lg p-4 border border-line rounded-lg bg-surface shadow-lg">
+                    <div class="flex items-center justify-between mb-3">
+                        <h2 class="font-semibold">Add transaction</h2>
+                        <button type="button" data-modal-close aria-label="Close"
+                                class="clickable px-2 py-0.5 text-muted hover:text-text rounded-md">&times;</button>
+                    </div>
+
+                    @if ($errors->hasBag('storeTransaction'))
+                        <div class="mb-3 p-3 text-sm bg-surface-alt text-text rounded border border-line">
+                            <ul class="space-y-1 list-disc list-inside text-red-600 dark:text-red-400">
+                                @foreach ($errors->getBag('storeTransaction')->all() as $error)
+                                    <li>{{ $error }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
+
+                    <form method="POST" action="{{ route('transactions.store', ['month' => $month]) }}" class="space-y-3">
+                        @csrf
+                        <div class="grid grid-cols-2 gap-3">
+                            <label class="text-sm space-y-1">
+                                <span class="text-muted">Budget (category)</span>
+                                <select name="budget_id" required class="w-full rounded-md border border-line bg-surface text-text shadow-sm text-sm">
+                                    @foreach ($budgets as $budget)
+                                        <option value="{{ $budget->id }}" @selected(old('budget_id') == $budget->id)>{{ $budget->name }}</option>
+                                    @endforeach
+                                </select>
+                            </label>
+                            <label class="text-sm space-y-1">
+                                <span class="text-muted">Date</span>
+                                <input type="date" name="date" value="{{ old('date', $month.'-01') }}" required
+                                       min="{{ $month }}-01" max="{{ \Carbon\Carbon::parse($month.'-01')->endOfMonth()->format('Y-m-d') }}"
+                                       class="w-full rounded-md border border-line bg-surface text-text shadow-sm text-sm" />
+                            </label>
+                            <label class="text-sm space-y-1">
+                                <span class="text-muted">Amount</span>
+                                <input type="number" step="0.01" min="0.01" name="amount" value="{{ old('amount') }}" required
+                                       class="w-full rounded-md border border-line bg-surface text-text shadow-sm text-sm" />
+                            </label>
+                            <label class="text-sm space-y-1">
+                                <span class="text-muted">Description</span>
+                                <input type="text" name="description" value="{{ old('description') }}" maxlength="255"
+                                       class="w-full rounded-md border border-line bg-surface text-text shadow-sm text-sm" />
+                            </label>
+                        </div>
+                        <div class="flex gap-2">
+                            <button type="submit" class="flex-1 px-3 py-2 rounded-md bg-primary text-white text-sm font-medium hover:opacity-90">Add transaction</button>
+                            <button type="button" data-modal-close class="clickable px-3 py-2 rounded-md border border-line bg-surface text-sm hover:bg-surface-alt">Cancel</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        @endunless
+
+        <script src="{{ asset('js/modal.js') }}" defer></script>
     </body>
 </html>

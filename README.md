@@ -6,7 +6,7 @@ Eagle is a Laravel 13 personal budget management web app. Users register, log in
 
 - **Auth**: register (unique `username`, password min 8 chars + confirmation), login/logout, session-based. No email field — accounts are keyed by `username`.
 - **Profile**: view username, change password with current-password verification.
-- **Budgets**: create budgets with a starting month (`date`) and `start_amount` (initial envelope balance); list, view, and delete budgets; record budgeted/realized amounts per month (pre-filled with the previous month's budgeted value).
+- **Budgets**: create budgets with a starting month (`date`) and `start_amount` (initial envelope balance); list, view, and delete budgets; record budgeted amounts per month (pre-filled with the previous month's budgeted value) — realized amounts are computed on the fly from the transactions categorized into each budget (debits minus credits).
 - **Reallocations / borrowing**: move money between budgets of the same user, persisted as a month-specific ledger (`reallocations`), with a computed per-month envelope and aggregate net-borrowed metric.
 - **Dashboard**: summary view for authenticated users at `/`, including the envelope-positivity alert banner.
 - **Transactions**: monthly transaction list at `/transactions` (manual add/edit/delete, purely informative).

@@ -138,4 +138,33 @@ class BudgetMonthTest extends TestCase
         $response = $this->get(route('budgets.show', ['id' => $budget->id, 'month' => '2024-02']));
         $response->assertSee('name="budgeted_amount" value="300.00"', false);
     }
+
+    public function test_realized_display_notes_unrecorded_months()
+    {
+        $user = User::factory()->create();
+        $this->actingAs($user);
+
+        $budget = Budget::factory()->create([
+            'user_id' => $user->id,
+            'start_month' => '2024-02-01',
+            'start_amount' => 1000,
+        ]);
+        $this->realize($budget, '2024-02-15', 250);
+
+        // No budget_month record yet: the realized figure is shown but
+        // flagged as not counted in the envelope total.
+        $response = $this->get(route('budgets.show', ['id' => $budget->id, 'month' => '2024-02']));
+        $response->assertStatus(200);
+        $response->assertSee('$250.00');
+        $response->assertSee('not counted in the total above');
+
+        // After saving the month, the record exists and the normal copy shows.
+        $this->post(route('budgets.updateMonth', $budget), [
+            'month' => '2024-02-01',
+            'budgeted_amount' => 100,
+        ]);
+        $response = $this->get(route('budgets.show', ['id' => $budget->id, 'month' => '2024-02']));
+        $response->assertSee('Computed from the transactions categorized');
+        $response->assertDontSee('not counted in the total above');
+    }
 }

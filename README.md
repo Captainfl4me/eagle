@@ -12,6 +12,30 @@ Eagle is a Laravel 13 personal budget management web app. Users register, log in
 - **Transactions**: monthly transaction list at `/transactions` (manual add/edit/delete, purely informative).
 - **Bank sync (optional)**: bank accounts are managed on the profile page (backend picked from a dropdown of the woob modules installed on the host, several accounts can be added at once, optional "import transactions since" date) and synced via [woob](https://woob.dev) (`boobank`) through a background job with live progress on the page — imported transactions are deduplicated and arrive uncategorized, ready to be categorized on `/transactions`. Requires woob installed on the host (`pip install woob` / `apt install weboob`, no credentials needed there) and a running queue worker (`composer dev` includes `queue:listen`); configure with `WOOB_BINARY` / `WOOB_TIMEOUT`. Credentials entered in the UI are stored encrypted and used only inside an isolated per-sync woob workdir. Also syncable from cron: `php artisan bank:sync`.
 - **UI**: Blade templates styled with Tailwind CSS 4 (custom theme tokens in `resources/css/app.css`, Instrument Sans font).
+- **MCP server**: a built-in [Model Context Protocol](https://modelcontextprotocol.io) server at `POST /mcp` lets each user connect an AI agent to their account with a personal token (see below).
+
+## Connecting an agent (MCP)
+
+Eagle ships a built-in MCP server so an AI agent can read (and, with permission, edit) your budgets on your behalf.
+
+1. On the **Profile** page, create an MCP token with a permission:
+   - **Read-only**: the agent can list budgets, computed realized amounts, transactions, reallocations, bank account status and category rules.
+   - **Full control**: the agent can also manage budgets, transactions, reallocations and category rules, apply rules to existing transactions, and sync, rename or delete existing bank accounts. Bank credentials are never accepted or returned, and bank accounts cannot be created through MCP.
+2. Copy the token shown once at creation (it is stored hashed and never displayed again). You can change a token's permission or revoke it at any time on the same page.
+3. Point your agent at the endpoint with the token as a bearer token:
+
+```json
+{
+  "mcpServers": {
+    "eagle": {
+      "url": "https://your-eagle-host/mcp",
+      "headers": { "Authorization": "Bearer eagle_..." }
+    }
+  }
+}
+```
+
+The endpoint speaks stateless JSON-RPC 2.0 (Streamable HTTP transport, `application/json` responses). Read tools are `list_budgets`, `get_budget`, `list_transactions`, `list_reallocations`, `list_bank_accounts` and `list_category_rules`. Full-control tools are `create_budget`, `update_budget_month`, `create_transaction`, `update_transaction`, `delete_transaction`, `create_reallocation`, `delete_budget`, `create_category_rule`, `update_category_rule`, `delete_category_rule`, `apply_category_rules`, `sync_bank_account`, `rename_bank_account` and `delete_bank_account`. Transaction listing supports month, budget and uncategorized filters; realized amounts are computed from categorized debits and credits rather than set directly. All tools are scoped to the token owner's data, and bank sync tools are limited to 10 attempts per minute per user and IP.
 
 ## Getting Started
 

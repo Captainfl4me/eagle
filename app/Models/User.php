@@ -25,6 +25,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Get the MCP tokens owned by the user.
+     */
+    public function mcpTokens()
+    {
+        return $this->hasMany(McpToken::class);
+    }
+
+    /**
      * Get the bank accounts owned by the user.
      */
     public function bankAccounts()

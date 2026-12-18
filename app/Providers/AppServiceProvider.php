@@ -44,6 +44,21 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
+        // Rate limiter for the MCP endpoint. Keyed on the bearer token from
+        // the Authorization header (hashed, never stored raw) plus the client
+        // IP, so one agent cannot exhaust the allowance of another and
+        // unauthenticated callers are limited per IP. Resolved from the header
+        // directly so it does not depend on middleware ordering.
+        RateLimiter::for('mcp', function (Request $request) {
+            $header = (string) $request->header('Authorization', '');
+            $plain = str_starts_with($header, 'Bearer ') ? trim(substr($header, strlen('Bearer '))) : '';
+            $key = $plain !== '' ? 'mcp:token:'.hash('sha256', $plain) : 'mcp:ip:'.$request->ip();
+
+            return [
+                Limit::perMinute(60)->by($key.'|'.$request->ip()),
+            ];
+        });
+
         // Bank sync shells out to woob and hits external bank sites: throttle per user + IP.
         RateLimiter::for('bank-sync', function (Request $request) {
             return [

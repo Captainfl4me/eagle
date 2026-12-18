@@ -97,6 +97,111 @@
                 </div>
             </div>
 
+            <!-- MCP access (connect an AI agent to this account) -->
+            <div class="bg-surface border border-line rounded-lg shadow-md p-6">
+                <h2 class="text-lg font-semibold text-text mb-2">MCP access (AI agents)</h2>
+                <p class="text-sm text-muted mb-4">
+                    Connect an AI agent to your Eagle account through the built-in MCP server at
+                    <code class="px-1 py-0.5 rounded bg-surface-alt text-text break-all">{{ url('/mcp') }}</code>.
+                    Create a token below and send it as a bearer token. Read-only tokens can list your budgets,
+                    computed realized amounts, transactions, reallocations, bank account status and category rules;
+                    full-control tokens can also manage them and sync existing bank accounts. Bank credentials are
+                    never exposed through MCP.
+                </p>
+
+                @if (session('new_mcp_token'))
+                    <div class="mb-4 p-4 bg-yellow-100 dark:bg-yellow-900 border-l-4 border-yellow-500 text-yellow-800 dark:text-yellow-200" role="alert">
+                        <p class="text-sm font-medium mb-2">Copy this token now — it will not be shown again:</p>
+                        <code class="block px-2 py-1 mb-3 rounded bg-surface text-text break-all text-sm">{{ session('new_mcp_token') }}</code>
+                        <p class="text-sm mb-1">Example agent configuration:</p>
+                        <pre class="text-xs overflow-x-auto rounded bg-surface p-2 text-text">{ "mcpServers": { "eagle": { "url": "{{ url('/mcp') }}", "headers": { "Authorization": "Bearer {{ session('new_mcp_token') }}" } } } }</pre>
+                    </div>
+                @endif
+
+                <!-- Create token form -->
+                <form method="POST" action="{{ route('mcp.tokens.store') }}" class="space-y-3 mb-6">
+                    @csrf
+                    <div>
+                        <label for="mcp_token_name" class="block text-sm font-medium mb-2">Token name</label>
+                        <input
+                            type="text"
+                            name="name"
+                            id="mcp_token_name"
+                            required
+                            maxlength="255"
+                            placeholder="e.g. My agent"
+                            class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
+                        >
+                    </div>
+                    <div>
+                        <label for="mcp_token_scope" class="block text-sm font-medium mb-2">Permission</label>
+                        <select
+                            name="scope"
+                            id="mcp_token_scope"
+                            class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
+                        >
+                            <option value="read" selected>Read-only</option>
+                            <option value="full">Full control</option>
+                        </select>
+                    </div>
+                    <button
+                        type="submit"
+                        class="w-full bg-primary text-white py-2 px-4 rounded-lg hover:bg-secondary transition-colors"
+                    >
+                        Create Token
+                    </button>
+                </form>
+
+                <!-- Existing tokens -->
+                @if ($mcpTokens->isEmpty())
+                    <p class="text-sm text-muted">No MCP tokens yet.</p>
+                @else
+                    <ul class="space-y-3">
+                        @foreach ($mcpTokens as $token)
+                            <li class="p-3 border border-line rounded-lg bg-surface-alt">
+                                <div class="flex items-center justify-between gap-2 mb-2">
+                                    <span class="font-medium text-text">{{ $token->name }}</span>
+                                    <span class="text-xs px-2 py-1 rounded {{ $token->scope === 'full' ? 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300' : 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300' }}">
+                                        {{ $token->scope === 'full' ? 'Full control' : 'Read-only' }}
+                                    </span>
+                                </div>
+                                <p class="text-xs text-muted mb-3">
+                                    Created {{ $token->created_at->format('Y-m-d') }}
+                                    @if ($token->last_used_at)
+                                        · Last used {{ $token->last_used_at->format('Y-m-d H:i') }}
+                                    @else
+                                        · Never used
+                                    @endif
+                                </p>
+                                <div class="flex items-center gap-2">
+                                    <form method="POST" action="{{ route('mcp.tokens.update', $token->id) }}" class="flex items-center gap-2 flex-1">
+                                        @csrf
+                                        @method('PATCH')
+                                        <select
+                                            name="scope"
+                                            class="flex-1 px-2 py-1 text-sm rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
+                                        >
+                                            <option value="read" @selected($token->scope === 'read')>Read-only</option>
+                                            <option value="full" @selected($token->scope === 'full')>Full control</option>
+                                        </select>
+                                        <button type="submit" class="px-3 py-1 text-sm bg-primary text-white rounded-lg hover:bg-secondary transition-colors">
+                                            Save
+                                        </button>
+                                    </form>
+                                    <form method="POST" action="{{ route('mcp.tokens.destroy', $token->id) }}">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="px-3 py-1 text-sm bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors">
+                                            Revoke
+                                        </button>
+                                    </form>
+                                </div>
+                            </li>
+                        @endforeach
+                    </ul>
+                @endif
+            </div>
+
             <!-- Bank accounts (sync progress is polled live by js/sync-status.js) -->
             <div class="bg-surface border border-line rounded-lg shadow-md p-6">
                 <div class="flex items-center justify-between mb-4">

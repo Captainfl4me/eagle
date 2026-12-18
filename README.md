@@ -19,8 +19,8 @@ Eagle is a Laravel 13 personal budget management web app. Users register, log in
 Eagle ships a built-in MCP server so an AI agent can read (and, with permission, edit) your budgets on your behalf.
 
 1. On the **Profile** page, create an MCP token with a permission:
-   - **Read-only**: the agent can list budgets, months, transactions and reallocations.
-   - **Full control**: the agent can also create/update budgets, months, transactions and reallocations, and delete them.
+   - **Read-only**: the agent can list budgets, computed realized amounts, transactions, reallocations, bank account status and category rules.
+   - **Full control**: the agent can also manage budgets, transactions, reallocations and category rules, apply rules to existing transactions, and sync, rename or delete existing bank accounts. Bank credentials are never accepted or returned, and bank accounts cannot be created through MCP.
 2. Copy the token shown once at creation (it is stored hashed and never displayed again). You can change a token's permission or revoke it at any time on the same page.
 3. Point your agent at the endpoint with the token as a bearer token:
 
@@ -35,7 +35,7 @@ Eagle ships a built-in MCP server so an AI agent can read (and, with permission,
 }
 ```
 
-The endpoint speaks stateless JSON-RPC 2.0 (Streamable HTTP transport, `application/json` responses) and exposes the tools `list_budgets`, `get_budget`, `list_transactions`, `list_reallocations` (read-only) plus `create_budget`, `update_budget_month`, `create_transaction`, `delete_transaction`, `create_reallocation`, `delete_budget` (full control). All tools are scoped to the token owner's data.
+The endpoint speaks stateless JSON-RPC 2.0 (Streamable HTTP transport, `application/json` responses). Read tools are `list_budgets`, `get_budget`, `list_transactions`, `list_reallocations`, `list_bank_accounts` and `list_category_rules`. Full-control tools are `create_budget`, `update_budget_month`, `create_transaction`, `update_transaction`, `delete_transaction`, `create_reallocation`, `delete_budget`, `create_category_rule`, `update_category_rule`, `delete_category_rule`, `apply_category_rules`, `sync_bank_account`, `rename_bank_account` and `delete_bank_account`. Transaction listing supports month, budget and uncategorized filters; realized amounts are computed from categorized debits and credits rather than set directly. All tools are scoped to the token owner's data, and bank sync tools are limited to 10 attempts per minute per user and IP.
 
 ## Getting Started
 

@@ -103,8 +103,10 @@
                 <p class="text-sm text-muted mb-4">
                     Connect an AI agent to your Eagle account through the built-in MCP server at
                     <code class="px-1 py-0.5 rounded bg-surface-alt text-text break-all">{{ url('/mcp') }}</code>.
-                    Create a token below and send it as a bearer token. Read-only tokens can list your
-                    budgets, months, transactions and reallocations; full-control tokens can also create and delete them.
+                    Create a token below and send it as a bearer token. Read-only tokens can list your budgets,
+                    computed realized amounts, transactions, reallocations, bank account status and category rules;
+                    full-control tokens can also manage them and sync existing bank accounts. Bank credentials are
+                    never exposed through MCP.
                 </p>
 
                 @if (session('new_mcp_token'))

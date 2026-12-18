@@ -2,11 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Jobs\SyncBankAccount;
+use App\Models\BankAccount;
 use App\Models\Budget;
+use App\Models\CategoryRule;
 use App\Models\McpToken;
 use App\Models\Transaction;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
 /**
@@ -78,6 +82,7 @@ class McpServerTest extends TestCase
 
         return [
             'payload' => json_decode($result['content'][0]['text'], true),
+            'text' => $result['content'][0]['text'],
             'isError' => (bool) ($result['isError'] ?? false),
         ];
     }
@@ -125,8 +130,10 @@ class McpServerTest extends TestCase
         $names = collect($response->json('result.tools'))->pluck('name');
 
         foreach (['list_budgets', 'get_budget', 'list_transactions', 'list_reallocations',
-            'create_budget', 'update_budget_month', 'create_transaction', 'delete_transaction',
-            'create_reallocation', 'delete_budget'] as $tool) {
+            'list_bank_accounts', 'list_category_rules', 'create_budget', 'update_budget_month',
+            'create_transaction', 'update_transaction', 'delete_transaction', 'create_reallocation',
+            'delete_budget', 'create_category_rule', 'update_category_rule', 'delete_category_rule',
+            'apply_category_rules', 'sync_bank_account', 'rename_bank_account', 'delete_bank_account'] as $tool) {
             $this->assertContains($tool, $names);
         }
     }
@@ -188,8 +195,10 @@ class McpServerTest extends TestCase
 
         $tx = $this->callTool($this->readToken, 'list_transactions', ['month' => '2024-01']);
         $this->assertFalse($tx['isError']);
-        $this->assertSame(42.50, $tx['payload']['total']);
+        $this->assertSame(-42.50, $tx['payload']['total']);
         $this->assertSame('Weekly shop', $tx['payload']['transactions'][0]['description']);
+        $this->assertFalse($tx['payload']['transactions'][0]['is_credit']);
+        $this->assertSame(-42.50, $tx['payload']['transactions'][0]['net_amount']);
 
         $re = $this->callTool($this->readToken, 'list_reallocations');
         $this->assertFalse($re['isError']);
@@ -218,19 +227,24 @@ class McpServerTest extends TestCase
         $this->assertFalse($created['isError']);
         $budgetId = $created['payload']['id'];
 
+        Transaction::create([
+            'budget_id' => $budgetId,
+            'date' => '2024-03-15',
+            'amount' => 120,
+        ]);
+
         $updated = $this->callTool($this->fullToken, 'update_budget_month', [
             'budget_id' => $budgetId,
             'month' => '2024-03',
             'budgeted_amount' => 300,
-            'realized_amount' => 120,
         ]);
         $this->assertFalse($updated['isError']);
+        $this->assertSame(120.0, $updated['payload']['realized_amount']);
         $this->assertSame(380.0, $updated['payload']['envelope']); // 200 + 300 - 120
 
         $this->assertDatabaseHas('budget_months', [
             'budget_id' => $budgetId,
             'budgeted_amount' => 300,
-            'realized_amount' => 120,
         ]);
     }
 
@@ -240,7 +254,6 @@ class McpServerTest extends TestCase
             'budget_id' => $this->groceries->id,
             'month' => '2024-03',
             'budgeted_amount' => 100,
-            'realized_amount' => 0,
         ]);
 
         $this->assertTrue($result['isError']);
@@ -254,8 +267,11 @@ class McpServerTest extends TestCase
             'date' => '2024-02-10',
             'amount' => 25.99,
             'description' => 'Market',
+            'is_credit' => true,
         ]);
         $this->assertFalse($created['isError']);
+        $this->assertTrue($created['payload']['is_credit']);
+        $this->assertSame(25.99, $created['payload']['net_amount']);
         $id = $created['payload']['id'];
 
         $deleted = $this->callTool($this->fullToken, 'delete_transaction', ['transaction_id' => $id]);
@@ -341,8 +357,406 @@ class McpServerTest extends TestCase
         $result = $this->callTool($this->readToken, 'get_budget', ['budget_id' => $otherBudget->id]);
         $this->assertTrue($result['isError']);
 
+        $reallocations = $this->callTool($this->readToken, 'list_reallocations', ['budget_id' => $otherBudget->id]);
+        $this->assertTrue($reallocations['isError']);
+
         $list = $this->callTool($this->readToken, 'list_budgets');
         $this->assertNotContains('Secret', collect($list['payload']['budgets'])->pluck('name'));
+    }
+
+    public function test_budget_details_compute_realized_from_debits_and_credits()
+    {
+        $this->groceries->months()->create([
+            'month' => '2024-01-01',
+            'budgeted_amount' => 300,
+        ]);
+        Transaction::create([
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-01-10',
+            'amount' => 120,
+        ]);
+        Transaction::create([
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-01-11',
+            'amount' => 20,
+            'is_credit' => true,
+        ]);
+
+        $result = $this->callTool($this->readToken, 'get_budget', ['budget_id' => $this->groceries->id]);
+
+        $this->assertFalse($result['isError']);
+        $this->assertSame(100.0, $result['payload']['months'][0]['realized_amount']);
+        $this->assertSame(700.0, $result['payload']['months'][0]['envelope']);
+    }
+
+    public function test_list_transactions_supports_filters_and_synced_uncategorized_rows()
+    {
+        $account = BankAccount::factory()->create([
+            'user_id' => $this->user->id,
+            'name' => 'Checking',
+        ]);
+        $categorized = Transaction::create([
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-01-15',
+            'amount' => 42.50,
+            'description' => 'Weekly shop',
+        ]);
+        $synced = Transaction::create([
+            'bank_account_id' => $account->id,
+            'external_id' => 'op1',
+            'date' => '2024-01-20',
+            'amount' => 15,
+            'description' => 'Refund',
+            'is_credit' => true,
+        ]);
+
+        $other = User::factory()->create();
+        $otherBudget = Budget::factory()->create(['user_id' => $other->id]);
+        $otherAccount = BankAccount::factory()->create(['user_id' => $other->id]);
+        Transaction::create([
+            'bank_account_id' => $otherAccount->id,
+            'external_id' => 'secret',
+            'date' => '2024-01-21',
+            'amount' => 999,
+        ]);
+
+        $all = $this->callTool($this->readToken, 'list_transactions', ['month' => '2024-01']);
+        $this->assertFalse($all['isError']);
+        $this->assertCount(2, $all['payload']['transactions']);
+        $this->assertSame(-27.50, $all['payload']['total']);
+
+        $budget = $this->callTool($this->readToken, 'list_transactions', [
+            'month' => '2024-01',
+            'budget_id' => $this->groceries->id,
+        ]);
+        $this->assertCount(1, $budget['payload']['transactions']);
+        $this->assertSame($categorized->id, $budget['payload']['transactions'][0]['id']);
+
+        $uncategorized = $this->callTool($this->readToken, 'list_transactions', [
+            'month' => '2024-01',
+            'uncategorized' => true,
+        ]);
+        $this->assertCount(1, $uncategorized['payload']['transactions']);
+        $this->assertSame($synced->id, $uncategorized['payload']['transactions'][0]['id']);
+        $this->assertNull($uncategorized['payload']['transactions'][0]['budget_name']);
+        $this->assertSame('Checking', $uncategorized['payload']['transactions'][0]['bank_account_name']);
+        $this->assertTrue($uncategorized['payload']['transactions'][0]['synced']);
+        $this->assertSame(15.0, $uncategorized['payload']['total']);
+
+        $foreign = $this->callTool($this->readToken, 'list_transactions', [
+            'month' => '2024-01',
+            'budget_id' => $otherBudget->id,
+        ]);
+        $this->assertTrue($foreign['isError']);
+    }
+
+    public function test_full_token_can_update_categorize_and_uncategorize_transaction()
+    {
+        $transaction = Transaction::create([
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-02-10',
+            'amount' => 10,
+            'description' => 'Old',
+        ]);
+
+        $updated = $this->callTool($this->fullToken, 'update_transaction', [
+            'transaction_id' => $transaction->id,
+            'budget_id' => $this->rent->id,
+            'amount' => 25,
+            'description' => null,
+            'is_credit' => true,
+        ]);
+
+        $this->assertFalse($updated['isError']);
+        $this->assertSame($this->rent->id, $updated['payload']['budget_id']);
+        $this->assertSame(25.0, $updated['payload']['amount']);
+        $this->assertNull($updated['payload']['description']);
+        $this->assertTrue($updated['payload']['is_credit']);
+        $this->assertSame('2024-02-10', $updated['payload']['date']);
+
+        $uncategorized = $this->callTool($this->fullToken, 'update_transaction', [
+            'transaction_id' => $transaction->id,
+            'budget_id' => null,
+        ]);
+        $this->assertFalse($uncategorized['isError']);
+        $this->assertNull($uncategorized['payload']['budget_id']);
+
+        $empty = $this->callTool($this->fullToken, 'update_transaction', [
+            'transaction_id' => $transaction->id,
+        ]);
+        $this->assertTrue($empty['isError']);
+    }
+
+    public function test_read_only_token_can_list_bank_accounts_without_credentials()
+    {
+        BankAccount::factory()->create([
+            'user_id' => $this->user->id,
+            'name' => 'Checking',
+            'credentials' => ['login' => 'jane', 'password' => 's3cret'],
+            'sync_status' => 'done',
+            'sync_result' => 'imported 2',
+            'sync_since' => '2024-01-01',
+        ]);
+        BankAccount::factory()->create([
+            'user_id' => User::factory()->create()->id,
+            'name' => 'Secret account',
+        ]);
+
+        $result = $this->callTool($this->readToken, 'list_bank_accounts');
+
+        $this->assertFalse($result['isError']);
+        $this->assertCount(1, $result['payload']['bank_accounts']);
+        $this->assertSame('Checking', $result['payload']['bank_accounts'][0]['name']);
+        $this->assertSame('done', $result['payload']['bank_accounts'][0]['sync_status']);
+        $this->assertSame('2024-01-01', $result['payload']['bank_accounts'][0]['sync_since']);
+        $this->assertArrayNotHasKey('credentials', $result['payload']['bank_accounts'][0]);
+        $this->assertStringNotContainsString('s3cret', json_encode($result['payload']));
+    }
+
+    public function test_full_token_can_rename_sync_and_delete_bank_account()
+    {
+        Queue::fake();
+        $account = BankAccount::factory()->create([
+            'user_id' => $this->user->id,
+            'name' => 'Old name',
+        ]);
+        $transaction = Transaction::create([
+            'bank_account_id' => $account->id,
+            'external_id' => 'op1',
+            'date' => '2024-01-05',
+            'amount' => 10,
+        ]);
+
+        $renamed = $this->callTool($this->fullToken, 'rename_bank_account', [
+            'bank_account_id' => $account->id,
+            'name' => 'New name',
+        ]);
+        $this->assertFalse($renamed['isError']);
+        $this->assertSame('New name', $renamed['payload']['name']);
+
+        $sync = $this->callTool($this->fullToken, 'sync_bank_account', [
+            'bank_account_id' => $account->id,
+        ]);
+        $this->assertFalse($sync['isError']);
+        $this->assertTrue($sync['payload']['queued']);
+        $this->assertSame('queued', $sync['payload']['bank_account']['sync_status']);
+        Queue::assertPushed(SyncBankAccount::class, fn (SyncBankAccount $job) => $job->accountId === $account->id);
+
+        $duplicate = $this->callTool($this->fullToken, 'sync_bank_account', [
+            'bank_account_id' => $account->id,
+        ]);
+        $this->assertTrue($duplicate['isError']);
+
+        $deleted = $this->callTool($this->fullToken, 'delete_bank_account', [
+            'bank_account_id' => $account->id,
+        ]);
+        $this->assertFalse($deleted['isError']);
+        $this->assertDatabaseMissing('bank_accounts', ['id' => $account->id]);
+        $this->assertDatabaseHas('transactions', [
+            'id' => $transaction->id,
+            'bank_account_id' => null,
+        ]);
+    }
+
+    public function test_bank_account_tools_are_owner_scoped()
+    {
+        Queue::fake();
+        $otherAccount = BankAccount::factory()->create([
+            'user_id' => User::factory()->create()->id,
+        ]);
+
+        foreach (['sync_bank_account', 'rename_bank_account', 'delete_bank_account'] as $tool) {
+            $arguments = ['bank_account_id' => $otherAccount->id];
+            if ($tool === 'rename_bank_account') {
+                $arguments['name'] = 'Hijacked';
+            }
+
+            $result = $this->callTool($this->fullToken, $tool, $arguments);
+            $this->assertTrue($result['isError'], $tool);
+        }
+
+        Queue::assertNothingPushed();
+        $this->assertDatabaseHas('bank_accounts', ['id' => $otherAccount->id]);
+    }
+
+    public function test_category_rule_crud_list_and_retro_apply()
+    {
+        $created = $this->callTool($this->fullToken, 'create_category_rule', [
+            'pattern' => ' Super U ',
+            'budget_id' => $this->groceries->id,
+        ]);
+        $this->assertFalse($created['isError']);
+        $this->assertSame('super u', $created['payload']['pattern']);
+        $ruleId = $created['payload']['id'];
+
+        $list = $this->callTool($this->readToken, 'list_category_rules');
+        $this->assertCount(1, $list['payload']['category_rules']);
+        $this->assertSame('Groceries', $list['payload']['category_rules'][0]['budget_name']);
+
+        $account = BankAccount::factory()->create(['user_id' => $this->user->id]);
+        $matching = Transaction::create([
+            'bank_account_id' => $account->id,
+            'external_id' => 'op1',
+            'date' => '2024-01-05',
+            'amount' => 12.34,
+            'description' => 'SUPER U PARIS',
+        ]);
+        $unmatched = Transaction::create([
+            'bank_account_id' => $account->id,
+            'external_id' => 'op2',
+            'date' => '2024-01-06',
+            'amount' => 56.78,
+            'description' => 'BOULANGERIE',
+        ]);
+        $alreadyCategorized = Transaction::create([
+            'bank_account_id' => $account->id,
+            'external_id' => 'op3',
+            'budget_id' => $this->rent->id,
+            'date' => '2024-01-07',
+            'amount' => 10,
+            'description' => 'Super U',
+        ]);
+
+        $applied = $this->callTool($this->fullToken, 'apply_category_rules');
+        $this->assertFalse($applied['isError']);
+        $this->assertSame(1, $applied['payload']['categorized']);
+        $this->assertSame($this->groceries->id, $matching->fresh()->budget_id);
+        $this->assertNull($unmatched->fresh()->budget_id);
+        $this->assertSame($this->rent->id, $alreadyCategorized->fresh()->budget_id);
+
+        $updated = $this->callTool($this->fullToken, 'update_category_rule', [
+            'category_rule_id' => $ruleId,
+            'pattern' => 'Carrefour',
+            'budget_id' => $this->rent->id,
+        ]);
+        $this->assertFalse($updated['isError']);
+        $this->assertSame('carrefour', $updated['payload']['pattern']);
+        $this->assertSame($this->rent->id, $updated['payload']['budget_id']);
+
+        $deleted = $this->callTool($this->fullToken, 'delete_category_rule', [
+            'category_rule_id' => $ruleId,
+        ]);
+        $this->assertFalse($deleted['isError']);
+        $this->assertDatabaseMissing('category_rules', ['id' => $ruleId]);
+        $this->assertSame($this->groceries->id, $matching->fresh()->budget_id);
+    }
+
+    public function test_category_rule_validation_and_ownership()
+    {
+        $other = User::factory()->create();
+        $otherBudget = Budget::factory()->create(['user_id' => $other->id]);
+
+        $foreignBudget = $this->callTool($this->fullToken, 'create_category_rule', [
+            'pattern' => 'secret',
+            'budget_id' => $otherBudget->id,
+        ]);
+        $this->assertTrue($foreignBudget['isError']);
+
+        $blank = $this->callTool($this->fullToken, 'create_category_rule', [
+            'pattern' => '   ',
+            'budget_id' => $this->groceries->id,
+        ]);
+        $this->assertTrue($blank['isError']);
+
+        $created = $this->callTool($this->fullToken, 'create_category_rule', [
+            'pattern' => 'super u',
+            'budget_id' => $this->groceries->id,
+        ]);
+        $ruleId = $created['payload']['id'];
+
+        $duplicate = $this->callTool($this->fullToken, 'create_category_rule', [
+            'pattern' => 'SUPER U',
+            'budget_id' => $this->rent->id,
+        ]);
+        $this->assertTrue($duplicate['isError']);
+
+        $sameRule = $this->callTool($this->fullToken, 'update_category_rule', [
+            'category_rule_id' => $ruleId,
+            'pattern' => 'SUPER U ',
+            'budget_id' => $this->groceries->id,
+        ]);
+        $this->assertFalse($sameRule['isError']);
+
+        $otherRule = CategoryRule::create([
+            'user_id' => $other->id,
+            'budget_id' => $otherBudget->id,
+            'pattern' => 'other rule',
+        ]);
+        $foreignUpdate = $this->callTool($this->fullToken, 'update_category_rule', [
+            'category_rule_id' => $otherRule->id,
+            'pattern' => 'hijacked',
+            'budget_id' => $this->groceries->id,
+        ]);
+        $this->assertTrue($foreignUpdate['isError']);
+
+        $foreignDelete = $this->callTool($this->fullToken, 'delete_category_rule', [
+            'category_rule_id' => $otherRule->id,
+        ]);
+        $this->assertTrue($foreignDelete['isError']);
+
+        $list = $this->callTool($this->readToken, 'list_category_rules');
+        $this->assertCount(1, $list['payload']['category_rules']);
+        $this->assertSame($ruleId, $list['payload']['category_rules'][0]['id']);
+    }
+
+    public function test_read_only_token_cannot_use_new_write_tools()
+    {
+        Queue::fake();
+        $transaction = Transaction::create([
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-01-01',
+            'amount' => 10,
+        ]);
+        $rule = CategoryRule::create([
+            'user_id' => $this->user->id,
+            'budget_id' => $this->groceries->id,
+            'pattern' => 'super u',
+        ]);
+        $account = BankAccount::factory()->create(['user_id' => $this->user->id]);
+
+        $tools = [
+            'update_transaction' => ['transaction_id' => $transaction->id, 'amount' => 99],
+            'create_category_rule' => ['pattern' => 'new rule', 'budget_id' => $this->rent->id],
+            'update_category_rule' => ['category_rule_id' => $rule->id, 'pattern' => 'updated', 'budget_id' => $this->rent->id],
+            'delete_category_rule' => ['category_rule_id' => $rule->id],
+            'apply_category_rules' => [],
+            'sync_bank_account' => ['bank_account_id' => $account->id],
+            'rename_bank_account' => ['bank_account_id' => $account->id, 'name' => 'Changed'],
+            'delete_bank_account' => ['bank_account_id' => $account->id],
+        ];
+
+        foreach ($tools as $tool => $arguments) {
+            $result = $this->callTool($this->readToken, $tool, $arguments);
+            $this->assertTrue($result['isError'], $tool);
+        }
+
+        Queue::assertNothingPushed();
+        $this->assertSame(10.0, (float) $transaction->fresh()->amount);
+        $this->assertSame('super u', $rule->fresh()->pattern);
+        $this->assertDatabaseHas('bank_accounts', ['id' => $account->id]);
+    }
+
+    public function test_bank_sync_tools_are_rate_limited()
+    {
+        Queue::fake();
+        $account = BankAccount::factory()->create(['user_id' => $this->user->id]);
+
+        for ($i = 0; $i < 10; $i++) {
+            $account->refresh()->update(['sync_status' => null]);
+            $this->assertNull($account->fresh()->sync_status);
+            $result = $this->callTool($this->fullToken, 'sync_bank_account', [
+                'bank_account_id' => $account->id,
+            ]);
+            $this->assertFalse($result['isError'], $result['text']);
+        }
+
+        $account->refresh()->update(['sync_status' => null]);
+        $limited = $this->callTool($this->fullToken, 'sync_bank_account', [
+            'bank_account_id' => $account->id,
+        ]);
+
+        $this->assertTrue($limited['isError']);
+        Queue::assertPushed(SyncBankAccount::class, 10);
     }
 
     public function test_revoked_token_stops_working()

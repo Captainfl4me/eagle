@@ -59,11 +59,12 @@ class BudgetRoutesTest extends TestCase
         ]);
 
         // Latest (Feb 2026) budgeted vs realized for the cash-flow chart.
+        // Realized comes from the categorized transactions now.
         $housing->months()->create([
             'month' => '2026-02-01',
             'budgeted_amount' => 2000,
-            'realized_amount' => 1750,
         ]);
+        $this->realize($housing, '2026-02-15', 1750);
 
         $response = $this->actingAs($user)->get('/');
         $response->assertStatus(200);
@@ -89,6 +90,26 @@ class BudgetRoutesTest extends TestCase
         $response->assertSee('1750', false);
         $response->assertSee('data-budgeted', false);
         $response->assertSee('data-realized', false);
+    }
+
+    public function test_budget_show_links_to_the_filtered_transactions_page()
+    {
+        $user = User::factory()->create();
+        $budget = $user->budgets()->create([
+            'name' => 'Test Budget',
+            'start_month' => '2024-01-01',
+            'start_amount' => 1000,
+        ]);
+
+        $response = $this->actingAs($user)->get(route('budgets.show', ['id' => $budget->id, 'month' => '2024-01']));
+
+        $response->assertStatus(200);
+        // The button targets the transactions page pre-filtered to this budget
+        // and the currently displayed month.
+        $response->assertSee('View transactions');
+        // The href is HTML-escaped in the markup (& → &amp;), so assert with
+        // the default escaping rather than raw.
+        $response->assertSee(route('transactions.index', ['month' => '2024-01', 'budget' => $budget->id]));
     }
 
     public function test_budget_show_requires_authentication()

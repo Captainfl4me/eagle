@@ -42,7 +42,6 @@ class CrossUserAccessTest extends TestCase
             'budget_id' => $this->victimBudget->id,
             'month' => '2024-01-01',
             'budgeted_amount' => 300,
-            'realized_amount' => 200,
         ]);
     }
 
@@ -58,14 +57,12 @@ class CrossUserAccessTest extends TestCase
         $response = $this->actingAs($this->attacker)->post(route('budgets.updateMonth', $this->victimBudget->id), [
             'month' => '2024-01-01',
             'budgeted_amount' => 999,
-            'realized_amount' => 999,
         ]);
 
         $response->assertStatus(404);
         $this->assertDatabaseHas('budget_months', [
             'id' => $this->victimMonth->id,
             'budgeted_amount' => 300,
-            'realized_amount' => 200,
         ]);
         $this->assertEquals(1, BudgetMonth::where('budget_id', $this->victimBudget->id)->count());
     }
@@ -82,7 +79,6 @@ class CrossUserAccessTest extends TestCase
         $this->assertDatabaseHas('budget_months', [
             'id' => $this->victimMonth->id,
             'budgeted_amount' => 300,
-            'realized_amount' => 200,
         ]);
         $this->assertEquals(1, BudgetMonth::where('budget_id', $this->victimBudget->id)->count());
     }

@@ -15,6 +15,9 @@ class Transaction extends Model
         'date',
         'amount',
         'description',
+        'bank_account_id',
+        'external_id',
+        'is_credit',
     ];
 
     /**
@@ -23,6 +26,7 @@ class Transaction extends Model
     protected $casts = [
         'date' => 'date:Y-m-d',
         'amount' => 'decimal:2',
+        'is_credit' => 'boolean',
     ];
 
     /**
@@ -31,5 +35,13 @@ class Transaction extends Model
     public function budget(): BelongsTo
     {
         return $this->belongsTo(Budget::class);
+    }
+
+    /**
+     * Get the bank account this transaction was synced from (null for manual ones).
+     */
+    public function bankAccount(): BelongsTo
+    {
+        return $this->belongsTo(BankAccount::class);
     }
 }

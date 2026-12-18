@@ -14,13 +14,11 @@ class BudgetMonth extends Model
         'budget_id',
         'month',
         'budgeted_amount',
-        'realized_amount',
     ];
 
     protected $casts = [
         'month' => 'date',
         'budgeted_amount' => 'decimal:2',
-        'realized_amount' => 'decimal:2',
     ];
 
     public function budget(): BelongsTo

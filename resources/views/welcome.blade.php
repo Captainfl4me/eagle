@@ -73,7 +73,7 @@
             </div>
             <div class="p-4 border border-line rounded-lg bg-surface shadow-sm space-y-2">
                 <h2 class="text-lg font-semibold">Monthly tracking</h2>
-                <p class="text-sm text-muted">Record budgeted and realized amounts every month; the running envelope is computed for you and alerts you when it dips below zero.</p>
+                <p class="text-sm text-muted">Set budgeted amounts every month; realized amounts come from your categorized transactions. The running envelope is computed for you and alerts you when it dips below zero.</p>
             </div>
             <div class="p-4 border border-line rounded-lg bg-surface shadow-sm space-y-2">
                 <h2 class="text-lg font-semibold">Reallocations</h2>

@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Models\Budget;
 use App\Models\BudgetMonth;
 use App\Models\User;
-use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -29,14 +28,14 @@ class BudgetFeatureTest extends TestCase
             'budget_id' => $budget->id,
             'month' => '2024-01-01',
             'budgeted_amount' => 500,
-            'realized_amount' => 200,
         ]);
         BudgetMonth::create([
             'budget_id' => $budget->id,
             'month' => '2024-02-01',
             'budgeted_amount' => 400,
-            'realized_amount' => 600,
         ]);
+        $this->realize($budget, '2024-01-15', 200);
+        $this->realize($budget, '2024-02-15', 600);
 
         $response = $this->get(route('budgets.show', $budget->id));
         $response->assertStatus(200);
@@ -58,8 +57,8 @@ class BudgetFeatureTest extends TestCase
             'budget_id' => $budget->id,
             'month' => '2024-01-01',
             'budgeted_amount' => 300,
-            'realized_amount' => 100,
         ]);
+        $this->realize($budget, '2024-01-15', 100);
         // total = 2000 + (300-100) = 2200
         $response = $this->get(route('budgets.index'));
         $response->assertStatus(200);
@@ -80,8 +79,8 @@ class BudgetFeatureTest extends TestCase
             'budget_id' => $budget->id,
             'month' => '2024-01-01',
             'budgeted_amount' => 100,
-            'realized_amount' => 200,
         ]); // total = 500 + (100-200) = 400 (positive)
+        $this->realize($budget, '2024-01-15', 200);
 
         $response = $this->get(route('budgets.show', $budget->id));
         $response->assertSee('text-green-600');
@@ -90,8 +89,8 @@ class BudgetFeatureTest extends TestCase
         $budget->months()->create([
             'month' => '2024-02-01',
             'budgeted_amount' => 100,
-            'realized_amount' => 1000,
         ]); // now total = 500 + (100-200) + (100-1000) = -500
+        $this->realize($budget, '2024-02-15', 1000);
         $response = $this->get(route('budgets.show', $budget->id));
         $response->assertSee('text-red-600');
     }
@@ -110,7 +109,6 @@ class BudgetFeatureTest extends TestCase
             'budget_id' => $budget->id,
             'month' => '2024-01-01',
             'budgeted_amount' => 100,
-            'realized_amount' => 0,
         ]);
 
         $response = $this->delete(route('budgets.destroy', $budget->id));
@@ -138,7 +136,6 @@ class BudgetFeatureTest extends TestCase
             'budget_id' => $budget->id,
             'month' => '2024-02-01',
             'budgeted_amount' => 200,
-            'realized_amount' => 0,
         ]);
         // Should now default to the latest existing month (Feb)
         $response = $this->get(route('budgets.show', $budget->id));

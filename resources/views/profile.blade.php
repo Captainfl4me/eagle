@@ -87,8 +87,8 @@
                     <!-- Logout Button -->
                     <form method="POST" action="{{ route('logout') }}" class="w-full">
                         @csrf
-                        <button 
-                            type="submit" 
+                        <button
+                            type="submit"
                             class="w-full bg-red-600 text-white py-2 px-4 rounded-lg hover:bg-red-700 transition-colors"
                         >
                             Logout
@@ -199,6 +199,75 @@
                     </ul>
                 @endif
             </div>
+
+            <!-- Bank accounts (sync progress is polled live by js/sync-status.js) -->
+            <div class="bg-surface border border-line rounded-lg shadow-md p-6">
+                <div class="flex items-center justify-between mb-4">
+                    <h2 class="text-xl font-semibold text-text">Bank accounts</h2>
+                    <a href="{{ route('bank-accounts.create') }}" class="inline-block px-4 py-2 bg-primary hover:bg-secondary text-white rounded transition-colors clickable">Add bank</a>
+                </div>
+
+                @if (session('status') && str_contains(session('status'), 'bank account'))
+                    <div class="mb-4 p-3 text-sm bg-green-100 dark:bg-green-900 border-l-4 border-green-500 dark:border-green-400 text-green-700 dark:text-green-300" role="alert">
+                        {{ session('status') }}
+                    </div>
+                @endif
+
+                @if ($errors->any())
+                    <div class="mb-4 p-3 text-sm bg-surface-alt text-text rounded border border-line">
+                        <ul class="space-y-1 list-disc list-inside">
+                            @foreach ($errors->all() as $error)
+                                <li>{{ $error }}</li>
+                            @endforeach
+                        </ul>
+                    </div>
+                @endif
+
+                <div id="bank-accounts-list" data-status-url="{{ route('bank-accounts.statuses') }}">
+                    @forelse ($bankAccounts as $account)
+                        <div class="p-4 border border-line rounded-lg bg-surface mb-3 last:mb-0 space-y-2" data-account="{{ $account->id }}">
+                            <div class="flex flex-wrap justify-between items-center gap-2">
+                                <div class="min-w-0">
+                                    <p class="font-medium">
+                                        {{ $account->name }}
+                                        <span class="text-muted font-normal">· woob: {{ $account->backend }} · {{ $account->account_id }}</span>
+                                    </p>
+                                    <div data-sync-for="{{ $account->id }}" @if (in_array($account->sync_status, ['queued', 'running'])) data-active="1" @endif>
+                                        @if ($account->sync_status === 'failed')
+                                            <span class="sync-chip sync-chip-failed">{{ $account->sync_result }}</span>
+                                        @elseif ($account->sync_status === 'running')
+                                            <span class="sync-chip"><span class="sync-progress" aria-hidden="true"></span> Syncing… @if ($account->sync_result) {{ $account->sync_result }} @endif</span>
+                                        @elseif ($account->sync_status === 'queued')
+                                            <span class="sync-chip">queued…</span>
+                                        @elseif ($account->sync_status === 'done')
+                                            <span class="sync-chip sync-chip-done">synced {{ $account->last_synced_at?->format('M j, Y H:i') }}</span>
+                                            <span class="text-xs text-muted">{{ $account->sync_result }}</span>
+                                        @else
+                                            <span class="text-xs text-muted">Never synced</span>
+                                        @endif
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-3">
+                                    <a href="{{ route('bank-accounts.edit', $account->id) }}" class="inline-block px-2 py-1 select-none text-sm text-primary hover:underline">Rename</a>
+                                    <form method="POST" action="{{ route('bank-accounts.sync', $account->id) }}">
+                                        @csrf
+                                        <button type="submit" class="inline-block px-3 py-1 rounded-md bg-primary text-white text-sm font-medium hover:opacity-90 clickable" data-sync-button="{{ $account->id }}">Sync now</button>
+                                    </form>
+                                    <form method="POST" action="{{ route('bank-accounts.destroy', $account->id) }}" data-confirm="Remove this bank account? Synced transactions are kept.">
+                                        @csrf
+                                        @method('DELETE')
+                                        <button type="submit" class="inline-block px-2 py-1 select-none text-sm text-red-600 dark:text-red-400 hover:underline clickable">Remove</button>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+                    @empty
+                        <p class="text-muted text-sm">No bank accounts yet. <a href="{{ route('bank-accounts.create') }}" class="text-primary hover:underline">Add one</a> to sync transactions automatically, or keep adding <a href="{{ route('transactions.index') }}" class="text-primary hover:underline">manual transactions</a>.</p>
+                    @endforelse
+                </div>
+            </div>
         </div>
+
+        <script src="{{ asset('js/sync-status.js') }}" defer></script>
     </body>
 </html>

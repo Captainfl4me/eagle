@@ -130,6 +130,8 @@ class BudgetController extends Controller
         $calculator = app(BudgetCalculator::class);
         $totalAmount = $calculator->envelopeAtMonth($budget, $currentMonth);
         $negativeMonths = $calculator->negativeMonths($budget);
+        // Realized is computed from the categorized transactions, not stored.
+        $realized = $calculator->realizedAtMonth($budget, $currentMonth);
 
         // Only reallocations for the currently displayed month.
         $reallocations = Reallocation::where(function ($q) use ($budget) {
@@ -153,13 +155,14 @@ class BudgetController extends Controller
 
         return view('budgets.show', compact(
             'budget', 'months', 'currentMonth', 'monthRecord', 'budgetedDefault',
-            'totalAmount', 'negativeMonths',
+            'totalAmount', 'negativeMonths', 'realized',
             'reallocations', 'selectorBudgets'
         ));
     }
 
     /**
-     * Update budgeted and realized amounts for a specific month.
+     * Update the budgeted amount for a specific month. Realized amounts are
+     * computed from the categorized transactions and are not editable here.
      */
     public function updateMonth(Request $request, $id)
     {
@@ -167,7 +170,6 @@ class BudgetController extends Controller
         $request->validate([
             'month' => ['required', 'date_format:Y-m-d'],
             'budgeted_amount' => ['required', 'numeric', 'min:0'],
-            'realized_amount' => ['required', 'numeric', 'min:0'],
         ]);
         $month = Carbon::parse($request->input('month'))->startOfMonth();
         // Enforce contiguous months: if this is not the start month, the previous month must already exist.
@@ -184,7 +186,6 @@ class BudgetController extends Controller
         ]);
         $budgetMonth->update([
             'budgeted_amount' => $request->input('budgeted_amount'),
-            'realized_amount' => $request->input('realized_amount'),
         ]);
 
         return redirect()->route('budgets.show', $budget->id)->with('status', 'Month updated.');

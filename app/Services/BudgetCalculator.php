@@ -14,6 +14,10 @@ use Illuminate\Support\Collection;
  *                       + Σ(recipient reallocations ≤ M: +amount)
  *                       − Σ(source  reallocations ≤ M: +amount)
  *
+ * realized is NOT stored anymore: it is computed on the fly from the
+ * transactions categorized into the budget — debits count positively,
+ * credits (refunds, income) negatively — see realizedByMonth().
+ *
  * net_borrowed = Σ(out) − Σ(in) (positive ⇒ net lender).
  */
 class BudgetCalculator
@@ -27,15 +31,49 @@ class BudgetCalculator
     }
 
     /**
-     * The tail total for a specific month, including all reallocation effects.
+     * Realized amounts per month (Y-m => float), computed from the
+     * transactions categorized into the budget: debits positive, credits
+     * negative. Months without transactions are absent from the map.
+     *
+     * @return array<string, float>
      */
-    public function tailTotal(Budget $budget, Carbon $month): float
+    public function realizedByMonth(Budget $budget): array
+    {
+        $realized = [];
+
+        foreach ($budget->transactions()->get(['date', 'amount', 'is_credit']) as $transaction) {
+            $ym = $transaction->date->format('Y-m');
+            $signed = $transaction->is_credit ? -(float) $transaction->amount : (float) $transaction->amount;
+            $realized[$ym] = ($realized[$ym] ?? 0.0) + $signed;
+        }
+
+        return $realized;
+    }
+
+    /**
+     * Realized amount of one month, from the categorized transactions.
+     */
+    public function realizedAtMonth(Budget $budget, Carbon $month): float
+    {
+        return $this->realizedByMonth($budget)[$month->format('Y-m')] ?? 0.0;
+    }
+
+    /**
+     * The tail total for a specific month, including all reallocation effects.
+     *
+     * @param  array<string, float>|null  $realizedByMonth  precomputed map from
+     *                                                      realizedByMonth(), to
+     *                                                      avoid re-querying when
+     *                                                      looping over months
+     */
+    public function tailTotal(Budget $budget, Carbon $month, ?array $realizedByMonth = null): float
     {
         $total = $budget->start_amount;
+        $realizedByMonth ??= $this->realizedByMonth($budget);
 
         foreach ($budget->months()->get() as $m) {
             if ($m->month->lte($month)) {
-                $total += $m->budgeted_amount - $m->realized_amount;
+                $total += $m->budgeted_amount - ($realizedByMonth[$m->month->format('Y-m')] ?? 0.0);
             }
         }
 
@@ -62,8 +100,10 @@ class BudgetCalculator
     public function negativeMonths(Budget $budget): Collection
     {
         $result = [];
+        $realizedByMonth = $this->realizedByMonth($budget);
+
         foreach ($budget->months()->get() as $m) {
-            if ($this->tailTotal($budget, $m->month) < 0) {
+            if ($this->tailTotal($budget, $m->month, $realizedByMonth) < 0) {
                 $result[] = $m->month;
             }
         }

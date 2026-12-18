@@ -1,6 +1,8 @@
 <?php
 
+use App\Http\Controllers\BankAccountController;
 use App\Http\Controllers\BudgetController;
+use App\Http\Controllers\CategoryRuleController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\LoginController;
 use App\Http\Controllers\McpController;
@@ -67,4 +69,23 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/transactions', [TransactionController::class, 'store'])->name('transactions.store');
     Route::patch('/transactions/{transaction}', [TransactionController::class, 'update'])->name('transactions.update');
     Route::delete('/transactions/{transaction}', [TransactionController::class, 'destroy'])->name('transactions.destroy');
+
+    // Category rule routes (protected by auth): auto-categorization of synced
+    // transactions by name, e.g. "super u" → Food. Managed from /category-rules.
+    Route::get('/category-rules', [CategoryRuleController::class, 'index'])->name('category-rules.index');
+    Route::post('/category-rules', [CategoryRuleController::class, 'store'])->name('category-rules.store');
+    Route::post('/category-rules/apply', [CategoryRuleController::class, 'apply'])->name('category-rules.apply');
+    Route::patch('/category-rules/{rule}', [CategoryRuleController::class, 'update'])->name('category-rules.update');
+    Route::delete('/category-rules/{rule}', [CategoryRuleController::class, 'destroy'])->name('category-rules.destroy');
+
+    // Bank account routes (protected by auth; the list lives on the profile page).
+    // Sync + account listing are throttled: they shell out to woob and hit external bank sites.
+    Route::get('/bank-accounts/statuses', [BankAccountController::class, 'statuses'])->name('bank-accounts.statuses');
+    Route::get('/bank-accounts/create', [BankAccountController::class, 'create'])->name('bank-accounts.create');
+    Route::post('/bank-accounts', [BankAccountController::class, 'store'])->name('bank-accounts.store');
+    Route::post('/bank-accounts/accounts', [BankAccountController::class, 'accounts'])->name('bank-accounts.accounts')->middleware('throttle:bank-sync');
+    Route::post('/bank-accounts/{id}/sync', [BankAccountController::class, 'sync'])->name('bank-accounts.sync')->middleware('throttle:bank-sync');
+    Route::get('/bank-accounts/{id}/edit', [BankAccountController::class, 'edit'])->name('bank-accounts.edit');
+    Route::patch('/bank-accounts/{id}', [BankAccountController::class, 'update'])->name('bank-accounts.update');
+    Route::delete('/bank-accounts/{id}', [BankAccountController::class, 'destroy'])->name('bank-accounts.destroy');
 });

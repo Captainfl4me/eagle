@@ -39,7 +39,7 @@ class BudgetRoutesTest extends TestCase
         $response->assertSee('Dashboard');
     }
 
-    public function test_dashboard_renders_pie_and_cashflow_charts()
+    public function test_dashboard_renders_envelope_and_cashflow_charts()
     {
         $user = User::create([
             'username' => 'chartuser',
@@ -66,28 +66,23 @@ class BudgetRoutesTest extends TestCase
         ]);
         $this->realize($housing, '2026-02-15', 1750);
 
-        $response = $this->actingAs($user)->get('/');
+        $response = $this->actingAs($user)->get('/?month=2026-02');
         $response->assertStatus(200);
 
-        // The two chart canvases are rendered inside a fixed-height wrapper
-        // (Chart.js fills its parent; without a fixed height the responsive
-        // re-size loop makes the charts grow unboundedly).
-        $response->assertSee('id="pie-chart"', false);
+        $response->assertSee('id="envelope-chart"', false);
         $response->assertSee('id="cashflow-chart"', false);
-        $response->assertSee('relative h-64', false);
+        $response->assertDontSee('id="pie-chart"', false);
+        $response->assertSee('chart-container', false);
         $response->assertSee('min-w-0', false);
+        $response->assertSee('February 2026');
 
-        // Pie chart carries each budget's name and envelope total. The Housing
-        // total is 2250: 2000 start + (2000 budgeted − 1750 realized in Feb).
         $response->assertSee('Housing', false);
         $response->assertSee('Food', false);
         $response->assertSee('2000', false);
         $response->assertSee('600', false);
         $response->assertSee('2250', false);
-
-        // Cash-flow chart carries budgeted and realized for the latest month
-        // (only Housing has a February record).
         $response->assertSee('1750', false);
+        $response->assertSee('data-values', false);
         $response->assertSee('data-budgeted', false);
         $response->assertSee('data-realized', false);
     }

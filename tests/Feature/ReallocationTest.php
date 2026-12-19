@@ -22,7 +22,7 @@ class ReallocationTest extends TestCase
         BudgetMonth::create(['budget_id' => $recipient->id, 'month' => '2024-01-01', 'budgeted_amount' => 300]);
         $this->realize($recipient, '2024-01-15', 200);
 
-        $response = $this->get(route('budgets.show', $recipient->id));
+        $response = $this->get(route('budgets.show', ['id' => $recipient->id, 'month' => '2024-02']));
         $response->assertStatus(200);
         $response->assertSee('$1,100.00'); // start 1000 + 100
 
@@ -33,7 +33,7 @@ class ReallocationTest extends TestCase
             'month' => '2024-02',
             'amount' => 200,
         ]);
-        $response->assertRedirect(route('budgets.show', $recipient->id));
+        $response->assertRedirect(route('budgets.show', ['id' => $recipient->id, 'month' => '2024-02']));
 
         // Feb total = 1000 + 100 (Jan) + 200 (reallocation in) = 1300
         $response = $this->get(route('budgets.show', ['id' => $recipient->id, 'month' => '2024-02']));
@@ -77,7 +77,7 @@ class ReallocationTest extends TestCase
 
         $response = $this->get(route('budgets.show', $budget->id));
         $response->assertSee('Alert');
-        $response->assertSee('text-red-600');
+        $response->assertSee('text-danger');
     }
 
     public function test_list_shows_net_borrowed_per_budget()
@@ -113,7 +113,7 @@ class ReallocationTest extends TestCase
             'month' => '2024-02',
             'amount' => 250,
         ]);
-        $response->assertRedirect(route('budgets.show', $recipient->id));
+        $response->assertRedirect(route('budgets.show', ['id' => $recipient->id, 'month' => '2024-02']));
 
         $this->assertDatabaseHas('reallocations', [
             'recipient_budget_id' => $recipient->id,
@@ -152,7 +152,7 @@ class ReallocationTest extends TestCase
             'source_budget_id' => $source->id,
             'month' => '2024-02',
             'amount' => 250,
-        ])->assertRedirect(route('budgets.show', $recipient->id));
+        ])->assertRedirect(route('budgets.show', ['id' => $recipient->id, 'month' => '2024-02']));
 
         // A second stack for the same (recipient, source, month) is rejected.
         $response = $this->post(route('reallocations.store', $recipient->id), [
@@ -184,14 +184,14 @@ class ReallocationTest extends TestCase
             'source_budget_id' => $source->id,
             'month' => '2024-02',
             'amount' => 250,
-        ])->assertRedirect(route('budgets.show', $recipient->id));
+        ])->assertRedirect(route('budgets.show', ['id' => $recipient->id, 'month' => '2024-02']));
 
         // Same pair, different month, is allowed.
         $this->post(route('reallocations.store', $recipient->id), [
             'source_budget_id' => $source->id,
             'month' => '2024-03',
             'amount' => 100,
-        ])->assertRedirect(route('budgets.show', $recipient->id));
+        ])->assertRedirect(route('budgets.show', ['id' => $recipient->id, 'month' => '2024-03']));
 
         $this->assertDatabaseHas('reallocations', [
             'recipient_budget_id' => $recipient->id,
@@ -290,7 +290,7 @@ class ReallocationTest extends TestCase
         $recipient = Budget::factory()->create(['user_id' => $user->id, 'name' => 'Recipient Budget', 'start_month' => '2024-01-01', 'start_amount' => 1000]);
         Budget::factory()->create(['user_id' => $user->id, 'name' => 'Another Budget', 'start_month' => '2024-01-01', 'start_amount' => 500]);
 
-        $response = $this->get(route('budgets.show', $recipient->id));
+        $response = $this->get(route('budgets.show', ['id' => $recipient->id, 'month' => '2024-02']));
         $response->assertStatus(200);
         // The current budget must NOT appear as an option in the source selector
         // (but its name still appears as the page heading and recipient field).
@@ -333,7 +333,7 @@ class ReallocationTest extends TestCase
         $response = $this->patch(route('reallocations.update', [$recipient->id, $reallocation->id]), [
             'amount' => 500,
         ]);
-        $response->assertRedirect(route('budgets.show', $recipient->id));
+        $response->assertRedirect(route('budgets.show', ['id' => $recipient->id, 'month' => '2024-02']));
 
         // Only the amount changes; the month is immutable.
         $this->assertDatabaseHas('reallocations', [
@@ -358,7 +358,7 @@ class ReallocationTest extends TestCase
         ]);
 
         $response = $this->delete(route('reallocations.destroy', [$recipient->id, $reallocation->id]));
-        $response->assertRedirect(route('budgets.show', $recipient->id));
+        $response->assertRedirect(route('budgets.show', ['id' => $recipient->id, 'month' => '2024-02']));
         $this->assertDatabaseMissing('reallocations', ['id' => $reallocation->id]);
     }
 
@@ -411,7 +411,7 @@ class ReallocationTest extends TestCase
             'source_budget_id' => $source->id,
             'month' => '2024-01',
             'amount' => 600,
-        ])->assertRedirect(route('budgets.show', $budget->id));
+        ])->assertRedirect(route('budgets.show', ['id' => $budget->id, 'month' => '2024-01']));
 
         // The alert cleared.
         $response = $this->get('/');
@@ -443,10 +443,10 @@ class ReallocationTest extends TestCase
         BudgetMonth::create(['budget_id' => $poor->id, 'month' => '2024-01-01', 'budgeted_amount' => 0]); // net = -100
         $this->realize($poor, '2024-01-15', 200);
 
-        $response = $this->get(route('budgets.show', $recipient->id));
+        $response = $this->get(route('budgets.show', ['id' => $recipient->id, 'month' => '2024-02']));
         $response->assertStatus(200);
         // All budgets are listed (negative nets not hidden), sorted by net descending.
         $response->assertSeeInOrder(['Rich Budget', 'Mid Budget', 'Poor Budget']);
-        $response->assertSee('net $-100.00');
+        $response->assertSee('net −$100.00');
     }
 }

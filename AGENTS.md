@@ -16,6 +16,7 @@ php artisan test    # run tests directly
 vendor/bin/pint     # PHP formatter/linter (PSR-12); no custom config
 npm run dev         # Vite dev server (hot reload)
 npm run build       # compile assets to public/build
+npm run test:browser # Playwright + axe (uses /tmp/eagle-browser.sqlite and 127.0.0.1:8000)
 ```
 
 ## Testing
@@ -24,6 +25,7 @@ npm run build       # compile assets to public/build
 - `phpunit.xml` sets `BCRYPT_ROUNDS=4` (dev `.env` uses 12) → password hashing is fast in tests.
 - `composer test` clears the config cache before running.
 - Run one test: `php artisan test --filter=RegisterTest` or `vendor/bin/phpunit tests/Unit/RegisterTest.php`.
+- Browser tests: run `npx playwright install chromium` once, then `npm run test:browser`. They recreate `/tmp/eagle-browser.sqlite`, never the development database, and serve only on `127.0.0.1:8000`. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to use an existing Chromium binary.
 
 ## Auth & Users
 - The `users` table identifies users by **`username`** (unique string), NOT `email` or `name` (Laravel default).
@@ -39,8 +41,10 @@ npm run build       # compile assets to public/build
 - `Reallocation.month` uses the `date:Y-m-d` cast so it is stored without a time component.
 
 ## Frontend
-- Vite inputs: `resources/css/app.css`, `resources/js/app.js`; compiled output goes to `public/build`.
-- Tailwind CSS 4 uses custom theme tokens in `@theme` in `resources/css/app.css` (e.g. `--color-primary`, `--color-secondary`, `--color-alert`). Custom font: Instrument Sans.
+- Vite inputs: `resources/css/app.css`, `resources/js/app.js`; compiled output goes to `public/build`. Chart.js is loaded by dynamic import only on pages with charts.
+- Shared layouts live in `resources/views/layouts/`; feedback and form errors are in `resources/views/partials/`.
+- Tailwind CSS 4 uses semantic theme tokens in `@theme` in `resources/css/app.css`. Instrument Sans is self-hosted in `public/fonts/` with its OFL license.
+- Money and currency formatting is centralized in `app/Support/Money.php`; browser charts use the locale/currency data attributes rendered by the layouts.
 
 ## Conventions & Gotchas
 - Standard Laravel layout: `app/`, `routes/web.php`, `database/`, `resources/views`. Tests split into `tests/Unit` and `tests/Feature`.

@@ -1,29 +1,19 @@
-<header class="flex items-center justify-between bg-gray-800 p-4 text-white w-full self-stretch">
-    <!-- Logo and App Name (clickable, routes to home/dashboard; not text-selectable) -->
-    <a href="{{ url('/') }}" class="flex items-center space-x-2 select-none">
-        <!-- Logo -->
-        <div class="bg-background rounded-lg p-0">
-            <img src="{{ asset('img/logo.svg') }}" alt="Eagle Budget" class="h-10 w-10 fill-current" />
-        </div>
-        <span class="text-xl font-semibold">Eagle Budget</span>
-    </a>
-    <!-- Navigation (placeholder links) -->
-    <nav class="space-x-4">
-        @auth
-            <a href="{{ url('/') }}" class="hover:underline">Home</a>
-            <a href="{{ route('budgets.index') }}" class="hover:underline">Budgets</a>
-            <a href="{{ route('transactions.index') }}" class="hover:underline">Transactions</a>
-            <a href="{{ route('profile') }}" class="hover:underline">Profile</a>
-        @else
-            <a href="{{ route('login') }}" class="hover:underline">Login</a>
-            <a href="{{ route('register') }}" class="hover:underline">Register</a>
-        @endauth
-    </nav>
-
-    {{--
-        CSP-safe confirm dialogs: the Content-Security-Policy (script-src 'self')
-        blocks inline event handlers, so forms use data-confirm="..." and this
-        external script shows the confirmation before submitting.
-    --}}
-    <script src="{{ asset('js/confirm.js') }}" defer></script>
+<header class="bg-gray-800 text-white">
+    <div class="mx-auto flex w-full max-w-6xl flex-col gap-3 px-4 py-3 sm:px-6 md:flex-row md:items-center md:justify-between lg:px-8">
+        <a href="{{ url('/') }}" class="flex select-none items-center gap-3 self-start rounded-lg font-semibold focus-visible:outline-focus">
+            <img src="{{ asset('img/logo.svg') }}" alt="" class="h-10 w-10 rounded-lg bg-background p-0.5">
+            <span class="whitespace-nowrap text-lg">{{ config('app.name', 'Eagle Budget') }}</span>
+        </a>
+        <nav aria-label="Main navigation" class="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+            @auth
+                <a href="{{ url('/') }}" @if (request()->is('/')) aria-current="page" @endif class="nav-link @if (request()->is('/')) nav-link-active @endif">Dashboard</a>
+                <a href="{{ route('budgets.index') }}" @if (request()->is('budgets*')) aria-current="page" @endif class="nav-link @if (request()->is('budgets*')) nav-link-active @endif">Budgets</a>
+                <a href="{{ route('transactions.index') }}" @if (request()->is('transactions*') || request()->is('category-rules*')) aria-current="page" @endif class="nav-link @if (request()->is('transactions*') || request()->is('category-rules*')) nav-link-active @endif">Transactions</a>
+                <a href="{{ route('profile') }}" @if (request()->is('profile') || request()->is('bank-accounts*')) aria-current="page" @endif class="nav-link @if (request()->is('profile') || request()->is('bank-accounts*')) nav-link-active @endif">Profile</a>
+            @else
+                <a href="{{ route('login') }}" class="nav-link">Log in</a>
+                <a href="{{ route('register') }}" class="nav-link">Register</a>
+            @endauth
+        </nav>
+    </div>
 </header>

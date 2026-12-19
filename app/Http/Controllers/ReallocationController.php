@@ -83,7 +83,7 @@ class ReallocationController extends Controller
                 ->withInput();
         }
 
-        return redirect()->route('budgets.show', $recipient->id)->with('status', 'Reallocation added.');
+        return redirect()->route('budgets.show', ['id' => $recipient->id, 'month' => $data['month']])->with('status', 'Transfer added.');
     }
 
     /**
@@ -100,20 +100,25 @@ class ReallocationController extends Controller
 
         $data = $request->validate([
             'amount' => ['required', 'numeric', 'min:0.01'],
+            'month' => ['sometimes', 'date_format:Y-m'],
         ]);
 
         $reallocation->update([
             'amount' => $data['amount'],
         ]);
 
-        return redirect()->route('budgets.show', $budget->id)->with('status', 'Reallocation updated.');
+        return redirect()->route('budgets.show', ['id' => $budget->id, 'month' => $data['month'] ?? $reallocation->month->format('Y-m')])->with('status', 'Transfer updated.');
     }
 
     /**
      * Delete a reallocation.
      */
-    public function destroy($budgetId, $reallocationId)
+    public function destroy(Request $request, $budgetId, $reallocationId)
     {
+        $data = $request->validate([
+            'month' => ['sometimes', 'date_format:Y-m'],
+        ]);
+
         $budget = Budget::where('user_id', Auth::id())->findOrFail($budgetId);
         $reallocation = Reallocation::findOrFail($reallocationId);
 
@@ -123,7 +128,7 @@ class ReallocationController extends Controller
 
         $reallocation->delete();
 
-        return redirect()->route('budgets.show', $budget->id)->with('status', 'Reallocation deleted.');
+        return redirect()->route('budgets.show', ['id' => $budget->id, 'month' => $data['month'] ?? $reallocation->month->format('Y-m')])->with('status', 'Transfer deleted.');
     }
 
     /**

@@ -7,6 +7,6 @@
 document.addEventListener('change', (event) => {
     const select = event.target.closest('select[data-autosubmit]');
     if (select && select.form) {
-        select.form.submit();
+        select.form.requestSubmit();
     }
 });

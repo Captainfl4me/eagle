@@ -85,15 +85,13 @@ class BankAccountTest extends TestCase
         $response->assertSee('js/bank-accounts.js', false);
         // "Import transactions since" picker.
         $response->assertSee('name="sync_since"', false);
-        // Affordances: ui.css loaded, pointer-cursor class on the interactive elements
-        // (enter manually, Advanced summary, Check connection, enter id manually, Add bank account).
         $response->assertSee('css/ui.css', false);
         foreach ([
-            'id="backend-manual-toggle" class="text-xs text-primary hover:underline clickable"',
-            'select-none clickable">Advanced',
-            'text-sm clickable">Check connection',
-            'id="account-id-manual" class="text-primary hover:underline clickable"',
-            'transition-colors clickable">Add bank account',
+            'id="backend-manual-toggle" class="link text-sm"',
+            'Advanced — extra module options',
+            'id="check-connection"',
+            'id="account-id-manual" class="link"',
+            'class="btn-primary">Add bank account',
         ] as $needle) {
             $response->assertSee($needle, false);
         }

@@ -27,7 +27,7 @@ class BudgetMonthTest extends TestCase
             'budgeted_amount' => 1100,
         ]);
 
-        $response->assertRedirect(route('budgets.show', $budget));
+        $response->assertRedirect(route('budgets.show', ['id' => $budget->id, 'month' => '2024-01']));
         $this->assertDatabaseHas('budget_months', [
             'budget_id' => $budget->id,
             'month' => '2024-01-01 00:00:00',

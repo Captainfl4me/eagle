@@ -11,7 +11,7 @@ use Tests\TestCase;
  * attributes on the dashboard (resources/views/dashboard.blade.php).
  *
  * The canvas data-labels / data-values attributes are single-quoted and
- * populated with @json($pie['labels']), which compiles to
+ * populated with @json($envelope['labels']), which compiles to
  * json_encode(..., JSON_HEX_TAG|JSON_HEX_APOS|JSON_HEX_AMP|JSON_HEX_QUOT).
  * Those flags escape quotes, angle brackets and ampersands (\u0027, \u003C,
  * \u0022, \u0026), so no attribute-delimiting character can appear raw in the
@@ -49,7 +49,7 @@ class DashboardXssTest extends TestCase
 
     /**
      * Render the dashboard for a user owning one budget with the given name
-     * and a non-empty allocation, so the pie chart data attributes are emitted.
+     * and a non-empty allocation, so the envelope chart data attributes are emitted.
      */
     private function renderDashboardWithBudget(string $name)
     {

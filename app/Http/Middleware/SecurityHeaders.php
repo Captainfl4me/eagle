@@ -6,21 +6,6 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-/**
- * Adds pragmatic defensive HTTP security headers to every response.
- * Registered globally via $middleware->append(...) in bootstrap/app.php.
- *
- * Notes on the trade-offs:
- * - `style-src` has to allow 'unsafe-inline' because one Blade template
- *   (welcome.blade.php) sets an inline style attribute (conic-gradient pie).
- *   Moving that rule into resources/css/app.css would let us drop
- *   'unsafe-inline' and tighten the policy. There are no inline <script>
- *   tags or inline event handlers in the codebase — page JS lives in
- *   public/js/*.js files loaded with <script src>, so `script-src 'self'`
- *   stays strict (InlineJavascriptTest guards this).
- * - `https://fonts.bunny.net` is whitelisted for styles and fonts because
- *   the layout loads Instrument Sans from it.
- */
 class SecurityHeaders
 {
     public function handle(Request $request, Closure $next): Response
@@ -33,18 +18,16 @@ class SecurityHeaders
         $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
         $response->headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 
-        // In local/dev the Vite dev server (http://localhost:5173) serves the
-        // JS/CSS, so it must be allowed; in production assets are same-origin
-        // bundles and the policy stays strict.
         $viteDev = app()->isProduction() ? [] : ['http://localhost:5173'];
+        $viteSource = $viteDev ? ' '.implode(' ', $viteDev) : '';
 
         $response->headers->set('Content-Security-Policy', implode('; ', [
             "default-src 'self'",
-            "script-src 'self'".($viteDev ? ' '.implode(' ', $viteDev) : ''),
-            "style-src 'self' 'unsafe-inline' https://fonts.bunny.net".($viteDev ? ' '.implode(' ', $viteDev) : ''),
-            "font-src 'self' https://fonts.bunny.net",
+            "script-src 'self'".$viteSource,
+            "style-src 'self'".$viteSource,
+            "font-src 'self'".$viteSource,
             "img-src 'self' data:",
-            "connect-src 'self'".($viteDev ? ' '.implode(' ', $viteDev) : ''),
+            "connect-src 'self'".$viteSource,
             "object-src 'none'",
             "base-uri 'self'",
             "frame-ancestors 'self'",

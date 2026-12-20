@@ -55,11 +55,14 @@ return [
         // operation, so 200 operations can take ~3min on them.
         'timeout' => (int) env('WOOB_TIMEOUT', 180),
         'max_output' => (int) env('WOOB_MAX_OUTPUT', 5 * 1024 * 1024),
-        // Max operations fetched per sync (newest first). woob has no date
-        // filter, so each sync re-fetches this many — slow modules make
-        // larger caps painfully slow. 0 = unlimited (only for fast modules;
-        // woob also caps listings at 10 results by default without --count).
+        // Hard cap on operations fetched per sync (newest first). The known
+        // streak below usually stops mature accounts much earlier. 0 = unlimited.
         'max_operations' => (int) env('WOOB_MAX_OPERATIONS', 200),
+        // Stop after this many consecutive known/old operations. New operations
+        // reset the streak; invalid operations also reset it. 0 disables early
+        // stopping (the hard cap still applies). Failed-sync retries disable it
+        // automatically so the missing older tail can be filled.
+        'known_streak' => (int) env('WOOB_KNOWN_STREAK', 10),
     ],
 
 ];

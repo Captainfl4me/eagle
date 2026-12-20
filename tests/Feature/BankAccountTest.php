@@ -314,6 +314,86 @@ class BankAccountTest extends TestCase
         $this->assertNull($transaction->budget_id); // uncategorized until the user categorizes it
     }
 
+    public function test_sync_job_updates_live_checked_and_new_counter_during_stream()
+    {
+        $fake = new FakeWoobClient([
+            ['id' => 'op1', 'date' => '2026-01-05', 'amount' => -1, 'label' => 'ONE'],
+            ['id' => 'op2', 'date' => '2026-01-06', 'amount' => -1, 'label' => 'TWO'],
+            ['id' => 'op3', 'date' => '2026-01-07', 'amount' => -1, 'label' => 'THREE'],
+        ]);
+        $account = BankAccount::factory()->create(['user_id' => $this->user->id]);
+        $snapshots = [];
+        $fake->afterOperation = function () use ($account, &$snapshots): void {
+            $snapshots[] = $account->fresh()->sync_result;
+        };
+        $this->app->instance(WoobClient::class, $fake);
+
+        (new SyncBankAccount($account->id))->handle(app(BankSyncService::class));
+
+        $this->assertSame([
+            '1 operation checked · 1 new',
+            '2 operations checked · 2 new',
+            '3 operations checked · 3 new',
+        ], $snapshots);
+    }
+
+    public function test_sync_job_reports_partial_import_when_stream_fails()
+    {
+        $fake = new FakeWoobClient([
+            ['id' => 'op1', 'date' => '2026-01-05', 'amount' => -1, 'label' => 'ONE'],
+            ['id' => 'op2', 'date' => '2026-01-06', 'amount' => -1, 'label' => 'TWO'],
+        ]);
+        $fake->exception = new WoobException('stream lost');
+        $fake->exceptionAfter = 1;
+        $this->app->instance(WoobClient::class, $fake);
+        $account = BankAccount::factory()->create(['user_id' => $this->user->id]);
+
+        (new SyncBankAccount($account->id))->handle(app(BankSyncService::class));
+
+        $account = $account->fresh();
+        $this->assertSame('failed', $account->sync_status);
+        $this->assertSame('stream lost — partial import: 1 new (1 checked)', $account->sync_result);
+        $this->assertSame(1, Transaction::count());
+    }
+
+    public function test_sync_retry_through_controller_after_failure_reaches_operations_beyond_known_streak()
+    {
+        $account = BankAccount::factory()->create([
+            'user_id' => $this->user->id,
+            'sync_status' => 'failed',
+            'last_sync_failed' => true,
+        ]);
+        $ops = [];
+        for ($i = 1; $i <= 12; $i++) {
+            $ops[] = ['id' => "op$i", 'date' => '2026-01-'.str_pad((string) $i, 2, '0', STR_PAD_LEFT), 'amount' => -1, 'label' => "Op $i"];
+            if ($i <= 10) {
+                Transaction::create([
+                    'bank_account_id' => $account->id,
+                    'external_id' => "op$i",
+                    'budget_id' => null,
+                    'date' => '2026-01-01',
+                    'amount' => 1,
+                    'is_credit' => false,
+                    'description' => 'Known',
+                ]);
+            }
+        }
+        $fake = new FakeWoobClient($ops);
+        $this->app->instance(WoobClient::class, $fake);
+        config()->set('queue.default', 'sync');
+
+        $this->actingAs($this->user)
+            ->post(route('bank-accounts.sync', $account->id))
+            ->assertRedirect(route('profile'));
+
+        $account = $account->fresh();
+        $this->assertSame('done', $account->sync_status);
+        $this->assertSame('imported 2, already known 10 (of 12)', $account->sync_result);
+        $this->assertSame(12, $fake->streamedOperations);
+        $this->assertSame(12, Transaction::count());
+        $this->assertFalse($account->last_sync_failed);
+    }
+
     public function test_sync_job_records_woob_failures_on_the_account()
     {
         $fake = new FakeWoobClient;

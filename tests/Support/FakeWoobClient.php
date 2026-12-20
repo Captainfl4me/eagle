@@ -21,8 +21,17 @@ class FakeWoobClient extends WoobClient
 
     public ?WoobException $exception = null;
 
+    public ?int $exceptionAfter = null;
+
+    public ?\Closure $afterOperation = null;
+
     /** @var array<int, array<string, mixed>> */
     public array $historyCalls = [];
+
+    /** @var array<int, array<string, mixed>> */
+    public array $streamCalls = [];
+
+    public int $streamedOperations = 0;
 
     public function __construct(array $historyOps = [], array $accounts = [], array $modules = [])
     {
@@ -63,5 +72,47 @@ class FakeWoobClient extends WoobClient
         }
 
         return $this->historyOps;
+    }
+
+    public function streamHistory(string $accountId, string $module, ?array $credentials, string $instance, callable $consumer): array
+    {
+        $call = [
+            'account_id' => $accountId,
+            'module' => $module,
+            'credentials' => $credentials,
+            'instance' => $instance,
+        ];
+        $this->historyCalls[] = $call;
+        $this->streamCalls[] = $call;
+
+        if ($this->exception && $this->exceptionAfter === null) {
+            throw $this->exception;
+        }
+
+        $this->streamedOperations = 0;
+        $stoppedEarly = false;
+
+        foreach ($this->historyOps as $op) {
+            if ($this->exception && $this->exceptionAfter === $this->streamedOperations) {
+                throw $this->exception;
+            }
+
+            $this->streamedOperations++;
+            $continue = $consumer($op);
+            if ($this->afterOperation !== null) {
+                ($this->afterOperation)($op, $this->streamedOperations);
+            }
+
+            if ($continue === false) {
+                $stoppedEarly = true;
+                break;
+            }
+        }
+
+        if (! $stoppedEarly && $this->exception && $this->exceptionAfter === $this->streamedOperations) {
+            throw $this->exception;
+        }
+
+        return ['seen' => $this->streamedOperations, 'stoppedEarly' => $stoppedEarly];
     }
 }

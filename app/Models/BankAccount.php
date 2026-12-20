@@ -21,6 +21,7 @@ class BankAccount extends Model
         'account_id',
         'credentials',
         'last_synced_at',
+        'last_sync_failed',
         'sync_status',
         'sync_result',
         'sync_since',
@@ -33,6 +34,7 @@ class BankAccount extends Model
         // Encrypted at rest (AES-256-CBC via APP_KEY); read/write as an array.
         'credentials' => 'encrypted:array',
         'last_synced_at' => 'datetime',
+        'last_sync_failed' => 'boolean',
         'sync_since' => 'date:Y-m-d',
     ];
 

@@ -6,6 +6,7 @@ use App\Models\BankAccount;
 use App\Models\Transaction;
 use App\Models\User;
 use App\Services\BankSyncService;
+use App\Services\WoobException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Support\FakeWoobClient;
 use Tests\TestCase;
@@ -26,11 +27,24 @@ class BankSyncServiceTest extends TestCase
         ], $attributes));
     }
 
-    private function service(array $ops, ?FakeWoobClient &$fake = null): BankSyncService
+    private function service(array $ops, ?FakeWoobClient &$fake = null, int $knownStreak = 10, int $maxOperations = 200): BankSyncService
     {
         $fake = new FakeWoobClient($ops);
 
-        return new BankSyncService($fake);
+        return new BankSyncService($fake, maxOperations: $maxOperations, knownStreak: $knownStreak);
+    }
+
+    private function knownTransaction(BankAccount $account, string $externalId): void
+    {
+        Transaction::create([
+            'bank_account_id' => $account->id,
+            'external_id' => $externalId,
+            'budget_id' => null,
+            'date' => '2026-01-01',
+            'amount' => 10,
+            'is_credit' => false,
+            'description' => 'Known operation',
+        ]);
     }
 
     public function test_imports_operations_as_categorized_transactions()
@@ -155,7 +169,7 @@ class BankSyncServiceTest extends TestCase
         $this->assertSame(2, Transaction::count());
     }
 
-    public function test_progress_callback_reports_treated_operations_live()
+    public function test_progress_callback_reports_checked_and_imported_counts_live()
     {
         $account = $this->account();
         $ops = [];
@@ -165,20 +179,15 @@ class BankSyncServiceTest extends TestCase
         $service = $this->service($ops);
 
         $calls = [];
-        $result = $service->syncAccount($account, function (int $treated, int $total) use (&$calls) {
-            $calls[] = [$treated, $total];
+        $result = $service->syncAccount($account, function (int $checked, int $imported) use (&$calls) {
+            $calls[] = [$checked, $imported];
         });
 
         $this->assertSame(['imported' => 12, 'skipped' => 0, 'total' => 12], $result);
-        // Throttled: first operation, every 5th, and the last — all with the total.
-        $this->assertSame(1, $calls[0][0]);
-        $this->assertContains([5, 12], $calls);
-        $this->assertContains([10, 12], $calls);
-        $this->assertSame([12, 12], end($calls));
-        $this->assertTrue(collect($calls)->every(fn (array $c) => $c[1] === 12));
+        $this->assertSame(array_map(fn (int $i) => [$i, $i], range(1, 12)), $calls);
     }
 
-    public function test_progress_callback_counts_skipped_operations_as_treated()
+    public function test_progress_callback_counts_skipped_operations_as_checked()
     {
         $account = $this->account(['sync_since' => '2026-01-10']);
         $service = $this->service([
@@ -187,12 +196,12 @@ class BankSyncServiceTest extends TestCase
         ]);
 
         $calls = [];
-        $service->syncAccount($account, function (int $treated, int $total) use (&$calls) {
-            $calls[] = [$treated, $total];
+        $service->syncAccount($account, function (int $checked, int $imported) use (&$calls) {
+            $calls[] = [$checked, $imported];
         });
 
-        $this->assertSame([1, 2], $calls[0]);
-        $this->assertSame([2, 2], end($calls));
+        $this->assertSame([1, 0], $calls[0]);
+        $this->assertSame([2, 1], end($calls));
     }
 
     public function test_sync_without_progress_callback_works_unchanged()
@@ -203,6 +212,179 @@ class BankSyncServiceTest extends TestCase
         $result = $service->syncAccount($account);
 
         $this->assertSame(['imported' => 1, 'skipped' => 0, 'total' => 1], $result);
+    }
+
+    public function test_stops_after_consecutive_known_operations_and_resets_on_new()
+    {
+        $account = $this->account();
+        foreach (['known1', 'known2', 'known3'] as $id) {
+            $this->knownTransaction($account, $id);
+        }
+
+        $service = $this->service([
+            ['id' => 'new1', 'date' => '2026-01-06', 'amount' => -1, 'label' => 'New 1'],
+            ['id' => 'known1', 'date' => '2026-01-05', 'amount' => -1, 'label' => 'Known 1'],
+            ['id' => 'new2', 'date' => '2026-01-04', 'amount' => -1, 'label' => 'New 2'],
+            ['id' => 'known2', 'date' => '2026-01-03', 'amount' => -1, 'label' => 'Known 2'],
+            ['id' => 'known3', 'date' => '2026-01-02', 'amount' => -1, 'label' => 'Known 3'],
+            ['id' => 'beyond', 'date' => '2026-01-01', 'amount' => -1, 'label' => 'Beyond'],
+        ], $fake, knownStreak: 2);
+
+        $result = $service->syncAccount($account);
+
+        $this->assertSame(['imported' => 2, 'skipped' => 3, 'total' => 5], $result);
+        $this->assertSame(5, $fake->streamedOperations);
+        $this->assertDatabaseMissing('transactions', ['external_id' => 'beyond']);
+    }
+
+    public function test_invalid_operations_reset_the_known_streak()
+    {
+        $account = $this->account();
+        foreach (['known1', 'known2', 'known3'] as $id) {
+            $this->knownTransaction($account, $id);
+        }
+
+        $service = $this->service([
+            ['id' => 'known1', 'date' => '2026-01-05', 'amount' => -1, 'label' => 'Known 1'],
+            ['id' => 'invalid', 'amount' => -1, 'label' => 'No date'],
+            ['id' => 'known2', 'date' => '2026-01-03', 'amount' => -1, 'label' => 'Known 2'],
+            ['id' => 'known3', 'date' => '2026-01-02', 'amount' => -1, 'label' => 'Known 3'],
+            ['id' => 'beyond', 'date' => '2026-01-01', 'amount' => -1, 'label' => 'Beyond'],
+        ], $fake, knownStreak: 2);
+
+        $result = $service->syncAccount($account);
+
+        $this->assertSame(['imported' => 0, 'skipped' => 4, 'total' => 4], $result);
+        $this->assertSame(4, $fake->streamedOperations);
+        $this->assertDatabaseMissing('transactions', ['external_id' => 'beyond']);
+    }
+
+    public function test_operations_before_sync_since_count_toward_the_known_streak()
+    {
+        $account = $this->account(['sync_since' => '2026-01-10']);
+        $service = $this->service([
+            ['id' => 'new', 'date' => '2026-01-15', 'amount' => -1, 'label' => 'New'],
+            ['id' => 'old1', 'date' => '2026-01-09', 'amount' => -1, 'label' => 'Old 1'],
+            ['id' => 'old2', 'date' => '2026-01-08', 'amount' => -1, 'label' => 'Old 2'],
+            ['id' => 'beyond', 'date' => '2026-01-07', 'amount' => -1, 'label' => 'Beyond'],
+        ], $fake, knownStreak: 2);
+
+        $result = $service->syncAccount($account);
+
+        $this->assertSame(['imported' => 1, 'skipped' => 2, 'total' => 3], $result);
+        $this->assertSame(3, $fake->streamedOperations);
+        $this->assertSame('new', Transaction::sole()->external_id);
+    }
+
+    public function test_hard_operation_cap_still_applies_when_every_operation_is_new()
+    {
+        $account = $this->account();
+        $ops = [];
+        for ($i = 1; $i <= 5; $i++) {
+            $ops[] = ['id' => "op$i", 'date' => '2026-01-0'.$i, 'amount' => -1, 'label' => "Op $i"];
+        }
+        $service = $this->service($ops, $fake, maxOperations: 3);
+
+        $result = $service->syncAccount($account);
+
+        $this->assertSame(['imported' => 3, 'skipped' => 0, 'total' => 3], $result);
+        $this->assertSame(3, $fake->streamedOperations);
+        $this->assertSame(3, Transaction::count());
+    }
+
+    public function test_zero_known_streak_disables_early_stop()
+    {
+        $account = $this->account();
+        $this->knownTransaction($account, 'known1');
+        $service = $this->service([
+            ['id' => 'known1', 'date' => '2026-01-02', 'amount' => -1, 'label' => 'Known'],
+            ['id' => 'new1', 'date' => '2026-01-01', 'amount' => -1, 'label' => 'New'],
+        ], $fake, knownStreak: 0);
+
+        $result = $service->syncAccount($account);
+
+        $this->assertSame(['imported' => 1, 'skipped' => 1, 'total' => 2], $result);
+        $this->assertSame(2, $fake->streamedOperations);
+    }
+
+    public function test_retry_after_partial_failure_disables_early_stop_to_fill_missing_tail()
+    {
+        $account = $this->account();
+        $ops = [];
+        for ($i = 1; $i <= 12; $i++) {
+            $ops[] = ['id' => "op$i", 'date' => '2026-01-'.str_pad((string) $i, 2, '0', STR_PAD_LEFT), 'amount' => -1, 'label' => "Op $i"];
+        }
+        $service = $this->service($ops, $fake); // Default streak: 10.
+        $fake->exception = new WoobException('stream lost');
+        $fake->exceptionAfter = 10;
+
+        try {
+            $service->syncAccount($account);
+            $this->fail('Expected the stream to fail.');
+        } catch (WoobException $e) {
+            $this->assertSame('stream lost', $e->getMessage());
+        }
+
+        $this->assertSame(10, Transaction::count());
+        $this->assertTrue($account->fresh()->last_sync_failed);
+        $account->update(['sync_status' => 'failed', 'last_sync_failed' => true]);
+
+        $fake->exception = null;
+        $fake->exceptionAfter = null;
+        $result = $service->syncAccount($account);
+
+        // The first 10 are now known, but the failed status forces the retry
+        // through them so op11 and op12 are not permanently skipped.
+        $this->assertSame(['imported' => 2, 'skipped' => 10, 'total' => 12], $result);
+        $this->assertSame(12, $fake->streamedOperations);
+        $this->assertSame(12, Transaction::count());
+        $this->assertFalse($account->fresh()->last_sync_failed);
+    }
+
+    public function test_empty_first_sync_is_allowed()
+    {
+        $account = $this->account();
+        $service = $this->service([], $fake);
+
+        $result = $service->syncAccount($account);
+
+        $this->assertSame(['imported' => 0, 'skipped' => 0, 'total' => 0], $result);
+        $this->assertSame(0, $fake->streamedOperations);
+        $this->assertFalse($account->fresh()->last_sync_failed);
+        $this->assertNotNull($account->fresh()->last_synced_at);
+    }
+
+    public function test_zero_operations_after_failure_keep_retry_protection()
+    {
+        $account = $this->account(['last_sync_failed' => true]);
+        $service = $this->service([], $fake);
+
+        try {
+            $service->syncAccount($account);
+            $this->fail('Expected an unconfirmed empty response to fail.');
+        } catch (WoobException $e) {
+            $this->assertStringContainsString('no operations', $e->getMessage());
+        }
+
+        $this->assertTrue($account->fresh()->last_sync_failed);
+        $this->assertNull($account->fresh()->last_synced_at);
+    }
+
+    public function test_zero_operations_with_existing_transactions_is_not_a_success()
+    {
+        $account = $this->account();
+        $this->knownTransaction($account, 'known1');
+        $service = $this->service([], $fake);
+
+        try {
+            $service->syncAccount($account);
+            $this->fail('Expected an unconfirmed empty response to fail.');
+        } catch (WoobException $e) {
+            $this->assertStringContainsString('no operations', $e->getMessage());
+        }
+
+        $this->assertTrue($account->fresh()->last_sync_failed);
+        $this->assertSame(1, Transaction::count());
     }
 
     public function test_sync_does_not_touch_budget_months()

@@ -36,6 +36,57 @@ class WoobClientTest extends TestCase
         return new WoobClient(binary: 'boobank', timeout: 7, maxOutput: 1024, maxOperations: 0, runner: \Closure::fromCallable($wrapped));
     }
 
+    /**
+     * Build a client whose streaming runner is a recording fake.
+     */
+    private function clientWithStreamRunner(callable $runner, ?array &$captured): WoobClient
+    {
+        $captured = [];
+        $wrapped = function (string $command, array $env, int $timeout, int $maxOutput, callable $onChunk) use (&$captured, $runner) {
+            $captured = ['command' => $command, 'env' => $env, 'timeout' => $timeout, 'maxOutput' => $maxOutput];
+            if (isset($env['WOOB_BACKENDS'])) {
+                $captured['workdir'] = dirname($env['WOOB_BACKENDS']);
+            }
+
+            return $runner($command, $env, $timeout, $maxOutput, $onChunk);
+        };
+
+        return new WoobClient(binary: 'woob', timeout: 7, maxOutput: 1024, maxOperations: 200, streamRunner: \Closure::fromCallable($wrapped));
+    }
+
+    private function makeFakeWoobProcess(string $body): string
+    {
+        if (DIRECTORY_SEPARATOR === '\\') {
+            $this->markTestSkipped('The fake woob process uses a Unix shebang.');
+        }
+
+        $dir = sys_get_temp_dir().'/eagle-woob-process-'.bin2hex(random_bytes(6));
+        mkdir($dir, 0700, true);
+        $script = $dir.'/fake-woob';
+        file_put_contents($script, '#!'.PHP_BINARY."\n<?php\n".$body);
+        chmod($script, 0700);
+
+        return $script;
+    }
+
+    private function removeFakeWoobProcess(string $script): void
+    {
+        $dir = dirname($script);
+        foreach (glob($dir.'/*') ?: [] as $file) {
+            if (is_file($file)) {
+                @unlink($file);
+            }
+        }
+        @rmdir($dir);
+    }
+
+    private function assertFakeWorkdirRemoved(string $script): void
+    {
+        $backend = trim((string) file_get_contents(dirname($script).'/backend'));
+        $this->assertNotSame('', $backend);
+        $this->assertDirectoryDoesNotExist(dirname($backend));
+    }
+
     public function test_history_builds_escaped_command_with_isolated_workdir_and_parses_json()
     {
         $client = $this->clientWithRunner(null, [
@@ -259,6 +310,237 @@ class WoobClientTest extends TestCase
         $modules = $client->listModules();
 
         $this->assertSame('cragr', $modules[0]['name']);
+    }
+
+    public function test_stream_history_reassembles_chunks_and_cleans_workdir()
+    {
+        $client = $this->clientWithStreamRunner(function (string $command, array $env, int $timeout, int $maxOutput, callable $onChunk) {
+            $onChunk("{\"id\":\"op1\",\"date\":\"2026-01-05\"}\n{\"id\":");
+            $onChunk('"op2","date":"2026-01-04"}');
+
+            return ['stderr' => '', 'exitCode' => 0, 'stoppedEarly' => false];
+        }, $captured);
+
+        $ops = [];
+        $result = $client->streamHistory('12345', 'cragr', ['login' => 'jane', 'password' => 's3cret'], 'eagle7', function (array $op) use (&$ops): bool {
+            $ops[] = $op;
+
+            return true;
+        });
+
+        $this->assertSame(['op1', 'op2'], array_column($ops, 'id'));
+        $this->assertSame(['seen' => 2, 'stoppedEarly' => false], $result);
+        $this->assertSame("'woob' 'bank' 'history' '12345@eagle7' '--count' '200' '-f' 'json_line'", $captured['command']);
+        $this->assertSame('1', $captured['env']['PYTHONUNBUFFERED']);
+        $this->assertSame(7, $captured['timeout']);
+        $this->assertSame(1024, $captured['maxOutput']);
+        $this->assertStringNotContainsString('s3cret', $captured['command']);
+        $this->assertDirectoryDoesNotExist($captured['workdir']);
+    }
+
+    public function test_stream_history_early_stop_is_normal_and_cleans_workdir()
+    {
+        $client = $this->clientWithStreamRunner(function (string $command, array $env, int $timeout, int $maxOutput, callable $onChunk) {
+            $continue = $onChunk("{\"id\":\"op1\"}\n{\"id\":\"op2\"}\n");
+
+            return ['stderr' => '', 'exitCode' => 0, 'stoppedEarly' => ! $continue];
+        }, $captured);
+
+        $ops = [];
+        $result = $client->streamHistory('12345', 'cragr', ['login' => 'jane'], 'eagle7', function (array $op) use (&$ops): bool {
+            $ops[] = $op['id'];
+
+            return false;
+        });
+
+        $this->assertSame(['op1'], $ops);
+        $this->assertSame(['seen' => 1, 'stoppedEarly' => true], $result);
+        $this->assertDirectoryDoesNotExist($captured['workdir']);
+    }
+
+    public function test_stream_history_rejects_malformed_json_and_cleans_workdir()
+    {
+        $client = $this->clientWithStreamRunner(function (string $command, array $env, int $timeout, int $maxOutput, callable $onChunk) {
+            $onChunk("not-json\n");
+
+            return ['stderr' => '', 'exitCode' => 0, 'stoppedEarly' => false];
+        }, $captured);
+
+        try {
+            $client->streamHistory('12345', 'cragr', ['login' => 'jane'], 'eagle7', fn () => true);
+            $this->fail('Expected malformed JSON to fail.');
+        } catch (WoobException $e) {
+            $this->assertStringContainsString('parse woob JSON line', $e->getMessage());
+        }
+
+        $this->assertDirectoryDoesNotExist($captured['workdir']);
+    }
+
+    public function test_stream_history_redacts_nonzero_exit_errors_before_parsing_trailing_buffer()
+    {
+        $client = $this->clientWithStreamRunner(function (string $command, array $env, int $timeout, int $maxOutput, callable $onChunk) {
+            $onChunk('{"id":');
+
+            return ['stderr' => 'Login failed for jane / s3cret', 'exitCode' => 1, 'stoppedEarly' => false];
+        }, $captured);
+
+        try {
+            $client->streamHistory('12345', 'cragr', ['login' => 'jane', 'password' => 's3cret'], 'eagle7', fn () => true);
+            $this->fail('Expected the non-zero exit to fail.');
+        } catch (WoobException $e) {
+            $this->assertStringContainsString('Login failed', $e->getMessage());
+            $this->assertStringContainsString('***', $e->getMessage());
+            $this->assertStringNotContainsString('s3cret', $e->getMessage());
+            $this->assertStringNotContainsString('parse woob JSON line', $e->getMessage());
+        }
+
+        $this->assertDirectoryDoesNotExist($captured['workdir']);
+    }
+
+    public function test_stream_history_surfaces_backend_bug_after_partial_output()
+    {
+        $client = $this->clientWithStreamRunner(function (string $command, array $env, int $timeout, int $maxOutput, callable $onChunk) {
+            $onChunk("{\"id\":\"op1\"}\n");
+
+            return ['stderr' => 'Bug(eagle7): Unable to find element', 'exitCode' => 0, 'stoppedEarly' => false];
+        }, $captured);
+
+        $ops = [];
+        try {
+            $client->streamHistory('12345', 'cragr', ['login' => 'jane'], 'eagle7', function (array $op) use (&$ops): bool {
+                $ops[] = $op['id'];
+
+                return true;
+            });
+            $this->fail('Expected the backend bug to fail.');
+        } catch (WoobException $e) {
+            $this->assertStringContainsString('Unable to find element', $e->getMessage());
+        }
+
+        $this->assertSame(['op1'], $ops);
+        $this->assertDirectoryDoesNotExist($captured['workdir']);
+    }
+
+    public function test_real_stream_process_drains_eof_and_removes_workdir()
+    {
+        $script = $this->makeFakeWoobProcess(<<<'PHP'
+file_put_contents(__DIR__.'/backend', getenv('WOOB_BACKENDS') ?: '');
+fwrite(STDOUT, '{"id":');
+fflush(STDOUT);
+usleep(20000);
+fwrite(STDOUT, "\"op1\"}\n{\"id\":\"op2\"}");
+PHP);
+
+        try {
+            $client = new WoobClient(binary: $script, timeout: 5, maxOutput: 1024, maxOperations: 200);
+            $ops = [];
+            $result = $client->streamHistory('12345', 'cragr', ['login' => 'jane'], 'eagle7', function (array $op) use (&$ops): bool {
+                $ops[] = $op['id'];
+
+                return true;
+            });
+
+            $this->assertSame(['seen' => 2, 'stoppedEarly' => false], $result);
+            $this->assertSame(['op1', 'op2'], $ops);
+            $this->assertFakeWorkdirRemoved($script);
+        } finally {
+            $this->removeFakeWoobProcess($script);
+        }
+    }
+
+    public function test_real_stream_process_early_stop_kills_child_and_removes_workdir()
+    {
+        $script = $this->makeFakeWoobProcess(<<<'PHP'
+file_put_contents(__DIR__.'/backend', getenv('WOOB_BACKENDS') ?: '');
+fwrite(STDOUT, "{\"id\":\"op1\"}\n");
+fflush(STDOUT);
+fwrite(STDOUT, "{\"id\":\"op2\"}\n");
+fflush(STDOUT);
+usleep(500000);
+file_put_contents(__DIR__.'/completed', 'yes');
+PHP);
+
+        try {
+            $client = new WoobClient(binary: $script, timeout: 5, maxOutput: 1024, maxOperations: 200);
+            $ops = [];
+            $result = $client->streamHistory('12345', 'cragr', ['login' => 'jane'], 'eagle7', function (array $op) use (&$ops): bool {
+                $ops[] = $op['id'];
+
+                return count($ops) < 2;
+            });
+
+            $this->assertSame(['seen' => 2, 'stoppedEarly' => true], $result);
+            $this->assertSame(['op1', 'op2'], $ops);
+            usleep(700000);
+            $this->assertFileDoesNotExist(dirname($script).'/completed');
+            $this->assertFakeWorkdirRemoved($script);
+        } finally {
+            $this->removeFakeWoobProcess($script);
+        }
+    }
+
+    public function test_real_stream_process_timeout_kills_child_and_removes_workdir()
+    {
+        $script = $this->makeFakeWoobProcess(<<<'PHP'
+file_put_contents(__DIR__.'/backend', getenv('WOOB_BACKENDS') ?: '');
+usleep(2000000);
+file_put_contents(__DIR__.'/completed', 'yes');
+PHP);
+
+        try {
+            $client = new WoobClient(binary: $script, timeout: 1, maxOutput: 1024, maxOperations: 200);
+            try {
+                $client->streamHistory('12345', 'cragr', ['login' => 'jane'], 'eagle7', fn () => true);
+                $this->fail('Expected the stream to time out.');
+            } catch (WoobException $e) {
+                $this->assertStringContainsString('timed out after 1s', $e->getMessage());
+            }
+
+            usleep(1200000);
+            $this->assertFileDoesNotExist(dirname($script).'/completed');
+            $this->assertFakeWorkdirRemoved($script);
+        } finally {
+            $this->removeFakeWoobProcess($script);
+        }
+    }
+
+    public function test_stream_history_checks_process_errors_even_when_consumer_stops()
+    {
+        $client = $this->clientWithStreamRunner(function (string $command, array $env, int $timeout, int $maxOutput, callable $onChunk) {
+            $onChunk("{\"id\":\"op1\"}\n");
+
+            return ['stderr' => 'Bug(eagle7): backend crashed', 'exitCode' => 1, 'stoppedEarly' => false];
+        }, $captured);
+
+        try {
+            $client->streamHistory('12345', 'cragr', ['login' => 'jane'], 'eagle7', fn () => false);
+            $this->fail('Expected the process error to be preserved.');
+        } catch (WoobException $e) {
+            $this->assertStringContainsString('backend crashed', $e->getMessage());
+        }
+
+        $this->assertDirectoryDoesNotExist($captured['workdir']);
+    }
+
+    public function test_stream_history_rethrows_consumer_exceptions_unwrapped()
+    {
+        $client = $this->clientWithStreamRunner(function (string $command, array $env, int $timeout, int $maxOutput, callable $onChunk) {
+            $onChunk("{\"id\":\"op1\"}\n");
+
+            return ['stderr' => '', 'exitCode' => 0, 'stoppedEarly' => false];
+        }, $captured);
+
+        try {
+            $client->streamHistory('12345', 'cragr', ['login' => 'jane'], 'eagle7', function (): bool {
+                throw new \RuntimeException('database lost');
+            });
+            $this->fail('Expected the consumer exception to propagate.');
+        } catch (\Throwable $e) {
+            $this->assertSame(\RuntimeException::class, $e::class);
+            $this->assertSame('database lost', $e->getMessage());
+        }
+
+        $this->assertDirectoryDoesNotExist($captured['workdir']);
     }
 
     public function test_list_modules_throws_when_no_variant_works()

@@ -10,6 +10,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Str;
 
 /**
  * Syncs one bank account in the background (DB-backed queue).
@@ -42,11 +43,17 @@ class SyncBankAccount implements ShouldQueue
 
         $account->update(['sync_status' => 'running', 'sync_result' => 'contacting your bank…']);
 
+        $checkedCount = 0;
+        $newCount = 0;
+
         try {
-            $result = $service->syncAccount($account, function (int $treated, int $total) use ($account) {
-                // Throttled by the service — this is what the profile page's
-                // progress polling displays live ("12/45 operations").
-                $account->update(['sync_result' => "{$treated}/{$total} operations"]);
+            $result = $service->syncAccount($account, function (int $checked, int $imported) use ($account, &$checkedCount, &$newCount): void {
+                $checkedCount = $checked;
+                $newCount = $imported;
+                // Updated after every streamed operation and rendered by the
+                // profile page's two-second progress polling.
+                $operationLabel = Str::plural('operation', $checked);
+                $account->update(['sync_result' => "{$checked} {$operationLabel} checked · {$imported} new"]);
             });
             $account->update([
                 'sync_status' => 'done',
@@ -54,6 +61,9 @@ class SyncBankAccount implements ShouldQueue
             ]);
         } catch (WoobException $e) {
             $message = $e->getMessage();
+            if ($newCount > 0) {
+                $message .= " — partial import: {$newCount} new ({$checkedCount} checked)";
+            }
             // The stored account id no longer matches what the module
             // reports (module update, closed account, ...): point the user
             // at the remedy instead of leaving a bare woob error.
@@ -63,6 +73,7 @@ class SyncBankAccount implements ShouldQueue
             $account->update([
                 'sync_status' => 'failed',
                 'sync_result' => mb_substr($message, 0, 255),
+                'last_sync_failed' => true,
             ]);
         }
     }
@@ -77,6 +88,7 @@ class SyncBankAccount implements ShouldQueue
             ->update([
                 'sync_status' => 'failed',
                 'sync_result' => mb_substr('Sync failed: '.$e->getMessage(), 0, 255),
+                'last_sync_failed' => true,
             ]);
     }
 }

@@ -57,8 +57,10 @@
                             <div class="min-w-0">
                                 <h3 class="break-words font-medium">{{ $account->name }}</h3>
                                 <p class="text-sm text-muted">woob: {{ $account->backend }} · {{ $account->account_id }}</p>
-                                <div data-sync-for="{{ $account->id }}" aria-live="polite" @if (in_array($account->sync_status, ['queued', 'running'])) data-active="1" @endif>
-                                    @if ($account->sync_status === 'failed')
+                                <div data-sync-for="{{ $account->id }}" aria-live="polite" @if (in_array($account->sync_status, ['queued', 'running']) && ! $account->syncClaimIsStale()) data-active="1" @endif>
+                                    @if ($account->syncClaimIsStale())
+                                        <span class="sync-chip sync-chip-failed">previous sync was interrupted · sync again</span>
+                                    @elseif ($account->sync_status === 'failed')
                                         <span class="sync-chip sync-chip-failed">{{ $account->sync_result }}</span>
                                     @elseif ($account->sync_status === 'running')
                                         <span class="sync-chip"><span class="sync-progress" aria-hidden="true"></span> Syncing… @if ($account->sync_result) {{ $account->sync_result }} @endif</span>
@@ -76,7 +78,7 @@
                                 <a href="{{ route('bank-accounts.edit', $account->id) }}" class="btn-secondary">Rename</a>
                                 <form method="POST" action="{{ route('bank-accounts.sync', $account->id) }}">
                                     @csrf
-                                    <button type="submit" class="btn-primary" data-sync-button="{{ $account->id }}" @if (in_array($account->sync_status, ['queued', 'running'])) disabled @endif>Sync now</button>
+                                    <button type="submit" class="btn-primary" data-sync-button="{{ $account->id }}" @if (in_array($account->sync_status, ['queued', 'running']) && ! $account->syncClaimIsStale()) disabled @endif>Sync now</button>
                                 </form>
                                 <form method="POST" action="{{ route('bank-accounts.destroy', $account->id) }}" data-confirm="Remove this bank account? Synced transactions are kept.">
                                     @csrf

@@ -27,8 +27,8 @@ class WoobClient
      * @param  \Closure|null  $runner  fn(string $escapedCommand, array $env, int $timeout, int $maxOutput): array{stdout: string, stderr: string, exitCode: int}
      * @param  string|null  $app  woob application subcommand (e.g. "bank" for the unified woob CLI);
      *                            default: config services.woob.app, auto-detected as "bank" when the binary is "woob"
-     * @param  int|null  $maxOperations  max operations fetched by history (0 = unlimited; woob caps listings
-     *                                   at 10 results by default — sync_since is the intended filter)
+     * @param  int|null  $maxOperations  hard cap for history operations (0 = unlimited)
+     * @param  \Closure|null  $streamRunner  fn(string $escapedCommand, array $env, int $timeout, int $maxOutput, callable $onChunk): array{stderr: string, exitCode: int, stoppedEarly: bool}
      */
     public function __construct(
         private ?string $binary = null,
@@ -37,13 +37,14 @@ class WoobClient
         private ?\Closure $runner = null,
         private ?string $app = null,
         private ?int $maxOperations = null,
+        private ?\Closure $streamRunner = null,
     ) {
         $this->binary ??= (string) config('services.woob.binary', 'boobank');
         $this->timeout ??= (int) config('services.woob.timeout', 60);
         $this->maxOutput ??= (int) config('services.woob.max_output', 5 * 1024 * 1024);
         $this->app ??= config('services.woob.app')
             ?: (strtolower(basename($this->binary)) === 'woob' ? 'bank' : null);
-        $this->maxOperations ??= (int) config('services.woob.max_operations', 0);
+        $this->maxOperations ??= (int) config('services.woob.max_operations', 200);
     }
 
     /**
@@ -147,6 +148,134 @@ class WoobClient
         ], $module, $credentials, $instance);
 
         return array_values(array_filter($ops, 'is_array'));
+    }
+
+    /**
+     * Stream transaction history as JSON lines, importing each operation as it arrives.
+     *
+     * The consumer returns false to stop intentionally; this is a normal termination,
+     * not an error. The hard operation cap and overall timeout still apply.
+     *
+     * @param  callable(array<string, mixed>): bool  $consumer
+     * @param  int|null  $operationLimit  operations woob may emit; null uses the configured cap (0 = unlimited)
+     * @return array{seen: int, stoppedEarly: bool}
+     */
+    public function streamHistory(string $accountId, string $module, ?array $credentials, string $instance, callable $consumer, ?int $operationLimit = null): array
+    {
+        $this->assertSafeId($accountId, 'account id');
+        $this->assertSafeModule($module);
+        $this->assertSafeId($instance, 'instance');
+        $operationLimit ??= $this->maxOperations;
+        $ref = $accountId.'@'.$instance;
+
+        $workdir = null;
+        $env = $this->baseEnv();
+        // Python block-buffers piped stdout unless explicitly disabled.
+        $env['PYTHONUNBUFFERED'] = '1';
+        if ($credentials !== null) {
+            $workdir = $this->makeWorkdir($instance, $module, $credentials);
+            $env['WOOB_BACKENDS'] = $workdir.'/backends';
+        }
+
+        $command = implode(' ', array_map('escapeshellarg', array_merge($this->baseArgs(), [
+            'history', $ref, '--count', (string) $operationLimit, '-f', 'json_line',
+        ])));
+
+        $buffer = '';
+        $seen = 0;
+        $consumerStopped = false;
+        $consumerException = null;
+        $consumeLine = function (string $line) use ($consumer, $credentials, &$seen, &$consumerStopped, &$consumerException): bool {
+            if (trim($line) === '') {
+                return true;
+            }
+
+            $decoded = json_decode($line, true);
+            if (! is_array($decoded)) {
+                throw new WoobException($this->redact('Could not parse woob JSON line output.', $credentials));
+            }
+
+            $seen++;
+
+            try {
+                $continue = $consumer($decoded) !== false;
+            } catch (\Throwable $e) {
+                $consumerException = $e;
+                throw $e;
+            }
+
+            if (! $continue) {
+                $consumerStopped = true;
+            }
+
+            return $continue;
+        };
+
+        try {
+            $runner = $this->streamRunner ?? $this->procStreamRunner();
+            $result = $runner($command, $env, $this->timeout, $this->maxOutput, function (string $chunk) use (&$buffer, $consumeLine): bool {
+                $buffer .= $chunk;
+
+                while (($newline = strpos($buffer, "\n")) !== false) {
+                    $line = substr($buffer, 0, $newline);
+                    $buffer = substr($buffer, $newline + 1);
+                    if (! $consumeLine($line)) {
+                        return false;
+                    }
+                }
+
+                return true;
+            });
+        } catch (WoobException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            if ($consumerException === $e) {
+                throw $e;
+            }
+            throw new WoobException($this->redact('Failed to run woob ('.$this->binary.'): '.$e->getMessage(), $credentials), 0, $e);
+        } finally {
+            if ($workdir !== null) {
+                $this->removeWorkdir($workdir);
+            }
+        }
+
+        $stoppedEarly = (bool) ($result['stoppedEarly'] ?? false);
+        $stderr = trim((string) ($result['stderr'] ?? ''));
+        $exitCode = (int) ($result['exitCode'] ?? 0);
+
+        // A backend error wins even when our intentional stop killed the child;
+        // otherwise the outcome would depend on whether woob exited first.
+        if (preg_match('/^(?:Error|Bug)\([^)]*\):.*$/m', $stderr, $matches)) {
+            throw new WoobException($this->redact(trim($matches[0]), $credentials));
+        }
+
+        // The exit code from our own early kill is expected; real process
+        // errors still win when woob exited before the consumer stopped.
+        if ($stoppedEarly) {
+            return ['seen' => $seen, 'stoppedEarly' => true];
+        }
+
+        // Surface the real process error before attempting to decode a partial
+        // trailing line left by a crash.
+        if ($exitCode !== 0) {
+            $message = $stderr !== '' ? $stderr : 'exit code '.$exitCode;
+            if ($exitCode === 127) {
+                $message = 'woob binary not found — install woob (pip install woob / apt install weboob) or set WOOB_BINARY.';
+            }
+
+            throw new WoobException($this->redact($message, $credentials));
+        }
+
+        if ($consumerStopped) {
+            return ['seen' => $seen, 'stoppedEarly' => true];
+        }
+
+        if (trim($buffer) !== '') {
+            // The last JSON line does not need a trailing newline.
+            $consumeLine($buffer);
+        }
+
+        return ['seen' => $seen, 'stoppedEarly' => $consumerStopped];
     }
 
     /**
@@ -328,6 +457,163 @@ class WoobClient
     }
 
     /**
+     * Stream stdout chunks while enforcing an overall timeout and output caps.
+     *
+     * @return \Closure(string, array, int, int, callable): array{stderr: string, exitCode: int, stoppedEarly: bool}
+     */
+    private function procStreamRunner(): \Closure
+    {
+        return function (string $command, array $env, int $timeout, int $maxOutput, callable $onChunk): array {
+            // exec replaces the shell with woob, so termination cannot orphan it.
+            $process = proc_open('exec '.$command, [
+                0 => ['pipe', 'r'],
+                1 => ['pipe', 'w'],
+                2 => ['pipe', 'w'],
+            ], $pipes, null, $env);
+
+            if (! is_resource($process)) {
+                throw new WoobException('Could not start the woob process.');
+            }
+
+            fclose($pipes[0]);
+            stream_set_blocking($pipes[1], false);
+            stream_set_blocking($pipes[2], false);
+
+            $stderr = '';
+            $stdoutBytes = 0;
+            $stderrBytes = 0;
+            $start = microtime(true);
+            $stoppedEarly = false;
+            $stopRequested = false;
+            $exitCode = null;
+            $guardOutput = function (int $bytes) use ($maxOutput): void {
+                if ($bytes > $maxOutput) {
+                    throw new WoobException('woob output exceeded the maximum allowed size.');
+                }
+            };
+
+            try {
+                while (true) {
+                    $read = [];
+                    if (! feof($pipes[1])) {
+                        $read[] = $pipes[1];
+                    }
+                    if (! feof($pipes[2])) {
+                        $read[] = $pipes[2];
+                    }
+
+                    if ($read !== []) {
+                        $write = null;
+                        $except = null;
+                        if (stream_select($read, $write, $except, 0, 200000) === false) {
+                            throw new WoobException('Failed to read woob output.');
+                        }
+
+                        foreach ($read as $pipe) {
+                            $chunk = fread($pipe, 8192);
+                            if (! is_string($chunk) || $chunk === '') {
+                                continue;
+                            }
+
+                            if ($pipe === $pipes[1]) {
+                                $stdoutBytes += strlen($chunk);
+                                $guardOutput($stdoutBytes);
+                                if ($onChunk($chunk) === false) {
+                                    $stopRequested = true;
+                                    break;
+                                }
+                            } else {
+                                $stderrBytes += strlen($chunk);
+                                $guardOutput($stderrBytes);
+                                $stderr .= $chunk;
+                            }
+                        }
+                    }
+
+                    if ($stopRequested) {
+                        break;
+                    }
+
+                    $status = proc_get_status($process);
+                    if (! $status['running']) {
+                        // The process ended: drain both pipes before returning its status.
+                        $chunk = stream_get_contents($pipes[1]);
+                        if (is_string($chunk) && $chunk !== '') {
+                            $stdoutBytes += strlen($chunk);
+                            $guardOutput($stdoutBytes);
+                            $onChunk($chunk);
+                        }
+
+                        $chunk = stream_get_contents($pipes[2]);
+                        if (is_string($chunk) && $chunk !== '') {
+                            $stderrBytes += strlen($chunk);
+                            $guardOutput($stderrBytes);
+                            $stderr .= $chunk;
+                        }
+
+                        $exitCode = $status['exitcode'];
+                        break;
+                    }
+
+                    if (microtime(true) - $start > $timeout) {
+                        throw new WoobException("woob command timed out after {$timeout}s.");
+                    }
+
+                    usleep(10000);
+                }
+            } finally {
+                $status = proc_get_status($process);
+                if ($status['running']) {
+                    proc_terminate($process, 9);
+                    $stoppedEarly = $stopRequested;
+
+                    // Do not strand an Error/Bug line that shared a select batch
+                    // with the stop-triggering stdout chunk. Wait briefly for the
+                    // kill, then drain both pipes; stdout is not consumed again.
+                    $deadline = microtime(true) + 1.0;
+                    do {
+                        $status = proc_get_status($process);
+                        if (! $status['running']) {
+                            break;
+                        }
+                        usleep(10000);
+                    } while (microtime(true) < $deadline);
+
+                    $chunk = stream_get_contents($pipes[1]);
+                    if (is_string($chunk) && $chunk !== '') {
+                        $stdoutBytes += strlen($chunk);
+                        $guardOutput($stdoutBytes);
+                    }
+                    $chunk = stream_get_contents($pipes[2]);
+                    if (is_string($chunk) && $chunk !== '') {
+                        $stderrBytes += strlen($chunk);
+                        $guardOutput($stderrBytes);
+                        $stderr .= $chunk;
+                    }
+                } elseif ($exitCode === null) {
+                    // The consumer stopped after woob had already exited: keep
+                    // its real status and stderr instead of hiding a crash.
+                    $exitCode = $status['exitcode'];
+                    $chunk = stream_get_contents($pipes[2]);
+                    if (is_string($chunk) && $chunk !== '') {
+                        $stderrBytes += strlen($chunk);
+                        $guardOutput($stderrBytes);
+                        $stderr .= $chunk;
+                    }
+                }
+                fclose($pipes[1]);
+                fclose($pipes[2]);
+                $closeCode = proc_close($process);
+                if ($exitCode === null || $exitCode < 0) {
+                    $exitCode = $closeCode;
+                }
+            }
+
+            return ['stderr' => $stderr, 'exitCode' => (int) $exitCode, 'stoppedEarly' => $stoppedEarly];
+        };
+    }
+
+    /**
      * Default process runner: proc_open with a hard timeout and output cap.
      *
      * @return \Closure(array, array, int, int): array{stdout: string, stderr: string, exitCode: int}
@@ -335,7 +621,7 @@ class WoobClient
     private function procRunner(): \Closure
     {
         return function (string $command, array $env, int $timeout, int $maxOutput): array {
-            $process = proc_open($command, [
+            $process = proc_open('exec '.$command, [
                 0 => ['pipe', 'r'],
                 1 => ['pipe', 'w'],
                 2 => ['pipe', 'w'],

@@ -85,6 +85,62 @@ test('button controls use a pointer cursor', async ({ page }) => {
     }
 });
 
+test('profile shows live sync counters while polling', async ({ page }) => {
+    let checked = 7;
+    await page.addInitScript(() => {
+        document.addEventListener('DOMContentLoaded', () => {
+            document.querySelector('[data-sync-for]')?.setAttribute('data-active', '');
+        });
+    });
+    await page.route('**/bank-accounts/statuses', async (route) => {
+        await route.fulfill({
+            contentType: 'application/json',
+            body: JSON.stringify({
+                accounts: [{
+                    id: 1,
+                    status: 'running',
+                    result: `${checked} operations checked · 2 new`,
+                    synced_at: null,
+                }],
+            }),
+        });
+    });
+
+    await page.goto('/profile');
+    const status = page.locator('[data-sync-for="1"]');
+    await expect(status).toContainText('7 operations checked · 2 new');
+    await expect(page.locator('[data-sync-button="1"]')).toBeDisabled();
+
+    checked = 8;
+    await expect(status).toContainText('8 operations checked · 2 new', { timeout: 5000 });
+});
+
+test('profile offers retry for an interrupted sync claim', async ({ page }) => {
+    await page.addInitScript(() => {
+        document.addEventListener('DOMContentLoaded', () => {
+            document.querySelector('[data-sync-for]')?.setAttribute('data-active', '');
+        });
+    });
+    await page.route('**/bank-accounts/statuses', async (route) => {
+        await route.fulfill({
+            contentType: 'application/json',
+            body: JSON.stringify({
+                accounts: [{
+                    id: 1,
+                    status: 'running',
+                    result: '10 operations checked · 2 new',
+                    synced_at: null,
+                    claim_stale: true,
+                }],
+            }),
+        });
+    });
+
+    await page.goto('/profile');
+    await expect(page.locator('[data-sync-for="1"]')).toContainText('previous sync was interrupted · sync again');
+    await expect(page.locator('[data-sync-button="1"]')).toBeEnabled();
+});
+
 test('transaction dialog contains and restores keyboard focus', async ({ page }) => {
     await page.goto(`/transactions?month=${month}`);
     const opener = page.locator('[data-modal-open="add-transaction-modal"]').first();

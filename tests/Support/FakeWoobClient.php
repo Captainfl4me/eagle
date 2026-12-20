@@ -74,15 +74,15 @@ class FakeWoobClient extends WoobClient
         return $this->historyOps;
     }
 
-    public function streamHistory(string $accountId, string $module, ?array $credentials, string $instance, callable $consumer): array
+    public function streamHistory(string $accountId, string $module, ?array $credentials, string $instance, callable $consumer, ?int $operationLimit = null): array
     {
         $call = [
             'account_id' => $accountId,
             'module' => $module,
             'credentials' => $credentials,
             'instance' => $instance,
+            'limit' => $operationLimit,
         ];
-        $this->historyCalls[] = $call;
         $this->streamCalls[] = $call;
 
         if ($this->exception && $this->exceptionAfter === null) {
@@ -91,8 +91,11 @@ class FakeWoobClient extends WoobClient
 
         $this->streamedOperations = 0;
         $stoppedEarly = false;
+        $ops = $operationLimit !== null && $operationLimit > 0
+            ? array_slice($this->historyOps, 0, $operationLimit)
+            : $this->historyOps;
 
-        foreach ($this->historyOps as $op) {
+        foreach ($ops as $op) {
             if ($this->exception && $this->exceptionAfter === $this->streamedOperations) {
                 throw $this->exception;
             }

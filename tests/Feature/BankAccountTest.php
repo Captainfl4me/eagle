@@ -291,6 +291,38 @@ class BankAccountTest extends TestCase
         $this->assertSame('running', $account->fresh()->sync_status);
     }
 
+    public function test_stale_sync_claim_is_visible_and_reclaimable()
+    {
+        config()->set('services.woob.claim_ttl', 60);
+        Queue::fake();
+        $account = BankAccount::factory()->create([
+            'user_id' => $this->user->id,
+            'sync_status' => 'running',
+            'sync_result' => '10 operations checked · 4 new',
+            'sync_claimed_at' => now()->subSeconds(61),
+            'last_sync_failed' => true,
+        ]);
+
+        $this->actingAs($this->user)
+            ->get(route('bank-accounts.statuses'))
+            ->assertOk()
+            ->assertJsonPath('accounts.0.claim_stale', true);
+        $this->actingAs($this->user)
+            ->get(route('profile'))
+            ->assertSee('previous sync was interrupted · sync again');
+
+        $this->actingAs($this->user)
+            ->post(route('bank-accounts.sync', $account->id))
+            ->assertRedirect(route('profile'));
+
+        Queue::assertPushed(SyncBankAccount::class, fn (SyncBankAccount $job) => $job->accountId === $account->id);
+        $account = $account->fresh();
+        $this->assertSame('queued', $account->sync_status);
+        $this->assertTrue($account->last_sync_failed);
+        $this->assertNotNull($account->sync_claimed_at);
+        $this->assertFalse($account->syncClaimIsStale());
+    }
+
     public function test_sync_job_imports_transactions_and_reports_done()
     {
         $fake = new FakeWoobClient([
@@ -328,13 +360,72 @@ class BankAccountTest extends TestCase
         };
         $this->app->instance(WoobClient::class, $fake);
 
-        (new SyncBankAccount($account->id))->handle(app(BankSyncService::class));
+        $job = new class($account->id) extends SyncBankAccount
+        {
+            protected function progressInterval(): float
+            {
+                return 0.0; // Pin every-operation updates for the live-counter contract.
+            }
+        };
+        $job->handle(app(BankSyncService::class));
 
         $this->assertSame([
             '1 operation checked · 1 new',
             '2 operations checked · 2 new',
             '3 operations checked · 3 new',
         ], $snapshots);
+    }
+
+    public function test_sync_job_throttles_fast_progress_writes()
+    {
+        $fake = new FakeWoobClient([
+            ['id' => 'op1', 'date' => '2026-01-05', 'amount' => -1, 'label' => 'ONE'],
+            ['id' => 'op2', 'date' => '2026-01-06', 'amount' => -1, 'label' => 'TWO'],
+            ['id' => 'op3', 'date' => '2026-01-07', 'amount' => -1, 'label' => 'THREE'],
+        ]);
+        $account = BankAccount::factory()->create(['user_id' => $this->user->id]);
+        $snapshots = [];
+        $fake->afterOperation = function () use ($account, &$snapshots): void {
+            $snapshots[] = $account->fresh()->sync_result;
+        };
+        $this->app->instance(WoobClient::class, $fake);
+
+        $job = new class($account->id) extends SyncBankAccount
+        {
+            protected function progressInterval(): float
+            {
+                return 3600.0;
+            }
+        };
+        $job->handle(app(BankSyncService::class));
+
+        $this->assertSame([
+            '1 operation checked · 1 new',
+            '1 operation checked · 1 new',
+            '1 operation checked · 1 new',
+        ], $snapshots);
+        $this->assertSame('imported 3, already known 0 (of 3)', $account->fresh()->sync_result);
+    }
+
+    public function test_sync_job_reports_an_incomplete_sync_when_the_cap_is_reached()
+    {
+        config()->set('services.woob.max_operations', 2);
+        $fake = new FakeWoobClient([
+            ['id' => 'op1', 'date' => '2026-01-05', 'amount' => -1, 'label' => 'ONE'],
+            ['id' => 'op2', 'date' => '2026-01-06', 'amount' => -1, 'label' => 'TWO'],
+            ['id' => 'op3', 'date' => '2026-01-07', 'amount' => -1, 'label' => 'THREE'],
+        ]);
+        $this->app->instance(WoobClient::class, $fake);
+        $account = BankAccount::factory()->create(['user_id' => $this->user->id]);
+
+        (new SyncBankAccount($account->id))->handle(app(BankSyncService::class));
+
+        $account = $account->fresh();
+        $this->assertSame('failed', $account->sync_status);
+        $this->assertStringContainsString('sync is incomplete', $account->sync_result);
+        $this->assertStringContainsString('partial import: 2 new (2 checked)', $account->sync_result);
+        $this->assertTrue($account->last_sync_failed);
+        $this->assertSame(2, Transaction::count());
     }
 
     public function test_sync_job_reports_partial_import_when_stream_fails()

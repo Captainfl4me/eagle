@@ -41,23 +41,37 @@ class SyncBankAccount implements ShouldQueue
             return;
         }
 
-        $account->update(['sync_status' => 'running', 'sync_result' => 'contacting your bank…']);
+        $account->update([
+            'sync_status' => 'running',
+            'sync_result' => 'contacting your bank…',
+            'sync_claimed_at' => now(),
+        ]);
 
         $checkedCount = 0;
         $newCount = 0;
+        $lastProgressWrite = null;
 
         try {
-            $result = $service->syncAccount($account, function (int $checked, int $imported) use ($account, &$checkedCount, &$newCount): void {
+            $result = $service->syncAccount($account, function (int $checked, int $imported) use ($account, &$checkedCount, &$newCount, &$lastProgressWrite): void {
                 $checkedCount = $checked;
                 $newCount = $imported;
-                // Updated after every streamed operation and rendered by the
-                // profile page's two-second progress polling.
+
+                // The profile polls every two seconds; at most one progress
+                // write per second avoids a database UPDATE per fast operation.
+                // Counts above still advance so error messages stay exact.
+                $now = hrtime(true) / 1e9;
+                if ($lastProgressWrite !== null && $now - $lastProgressWrite < $this->progressInterval()) {
+                    return;
+                }
+                $lastProgressWrite = $now;
+
                 $operationLabel = Str::plural('operation', $checked);
                 $account->update(['sync_result' => "{$checked} {$operationLabel} checked · {$imported} new"]);
             });
             $account->update([
                 'sync_status' => 'done',
                 'sync_result' => "imported {$result['imported']}, already known {$result['skipped']} (of {$result['total']})",
+                'sync_claimed_at' => null,
             ]);
         } catch (WoobException $e) {
             $message = $e->getMessage();
@@ -74,8 +88,17 @@ class SyncBankAccount implements ShouldQueue
                 'sync_status' => 'failed',
                 'sync_result' => mb_substr($message, 0, 255),
                 'last_sync_failed' => true,
+                'sync_claimed_at' => null,
             ]);
         }
+    }
+
+    /**
+     * Minimum seconds between progress writes; the final result is always written.
+     */
+    protected function progressInterval(): float
+    {
+        return 1.0;
     }
 
     /**
@@ -89,6 +112,7 @@ class SyncBankAccount implements ShouldQueue
                 'sync_status' => 'failed',
                 'sync_result' => mb_substr('Sync failed: '.$e->getMessage(), 0, 255),
                 'last_sync_failed' => true,
+                'sync_claimed_at' => null,
             ]);
     }
 }

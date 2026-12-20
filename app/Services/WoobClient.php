@@ -157,13 +157,15 @@ class WoobClient
      * not an error. The hard operation cap and overall timeout still apply.
      *
      * @param  callable(array<string, mixed>): bool  $consumer
+     * @param  int|null  $operationLimit  operations woob may emit; null uses the configured cap (0 = unlimited)
      * @return array{seen: int, stoppedEarly: bool}
      */
-    public function streamHistory(string $accountId, string $module, ?array $credentials, string $instance, callable $consumer): array
+    public function streamHistory(string $accountId, string $module, ?array $credentials, string $instance, callable $consumer, ?int $operationLimit = null): array
     {
         $this->assertSafeId($accountId, 'account id');
         $this->assertSafeModule($module);
         $this->assertSafeId($instance, 'instance');
+        $operationLimit ??= $this->maxOperations;
         $ref = $accountId.'@'.$instance;
 
         $workdir = null;
@@ -176,7 +178,7 @@ class WoobClient
         }
 
         $command = implode(' ', array_map('escapeshellarg', array_merge($this->baseArgs(), [
-            'history', $ref, '--count', (string) $this->maxOperations, '-f', 'json_line',
+            'history', $ref, '--count', (string) $operationLimit, '-f', 'json_line',
         ])));
 
         $buffer = '';
@@ -238,14 +240,23 @@ class WoobClient
         }
 
         $stoppedEarly = (bool) ($result['stoppedEarly'] ?? false);
+        $stderr = trim((string) ($result['stderr'] ?? ''));
+        $exitCode = (int) ($result['exitCode'] ?? 0);
+
+        // A backend error wins even when our intentional stop killed the child;
+        // otherwise the outcome would depend on whether woob exited first.
+        if (preg_match('/^(?:Error|Bug)\([^)]*\):.*$/m', $stderr, $matches)) {
+            throw new WoobException($this->redact(trim($matches[0]), $credentials));
+        }
+
+        // The exit code from our own early kill is expected; real process
+        // errors still win when woob exited before the consumer stopped.
         if ($stoppedEarly) {
             return ['seen' => $seen, 'stoppedEarly' => true];
         }
 
         // Surface the real process error before attempting to decode a partial
         // trailing line left by a crash.
-        $stderr = trim((string) ($result['stderr'] ?? ''));
-        $exitCode = (int) ($result['exitCode'] ?? 0);
         if ($exitCode !== 0) {
             $message = $stderr !== '' ? $stderr : 'exit code '.$exitCode;
             if ($exitCode === 127) {
@@ -253,10 +264,6 @@ class WoobClient
             }
 
             throw new WoobException($this->redact($message, $credentials));
-        }
-
-        if (preg_match('/^(?:Error|Bug)\([^)]*\):.*$/m', $stderr, $matches)) {
-            throw new WoobException($this->redact(trim($matches[0]), $credentials));
         }
 
         if ($consumerStopped) {
@@ -559,6 +566,30 @@ class WoobClient
                 if ($status['running']) {
                     proc_terminate($process, 9);
                     $stoppedEarly = $stopRequested;
+
+                    // Do not strand an Error/Bug line that shared a select batch
+                    // with the stop-triggering stdout chunk. Wait briefly for the
+                    // kill, then drain both pipes; stdout is not consumed again.
+                    $deadline = microtime(true) + 1.0;
+                    do {
+                        $status = proc_get_status($process);
+                        if (! $status['running']) {
+                            break;
+                        }
+                        usleep(10000);
+                    } while (microtime(true) < $deadline);
+
+                    $chunk = stream_get_contents($pipes[1]);
+                    if (is_string($chunk) && $chunk !== '') {
+                        $stdoutBytes += strlen($chunk);
+                        $guardOutput($stdoutBytes);
+                    }
+                    $chunk = stream_get_contents($pipes[2]);
+                    if (is_string($chunk) && $chunk !== '') {
+                        $stderrBytes += strlen($chunk);
+                        $guardOutput($stderrBytes);
+                        $stderr .= $chunk;
+                    }
                 } elseif ($exitCode === null) {
                     // The consumer stopped after woob had already exited: keep
                     // its real status and stderr instead of hiding a crash.

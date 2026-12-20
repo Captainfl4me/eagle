@@ -13,8 +13,8 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('bank_accounts', function (Blueprint $table) {
-            // Kept across queued/running claims so a retry after a partial
-            // failure disables early stopping until a sync completes successfully.
+            // Set while every attempt runs and kept after failure/interruption,
+            // so a retry disables early stopping until completion is confirmed.
             $table->boolean('last_sync_failed')->default(false);
         });
 

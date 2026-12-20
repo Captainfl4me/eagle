@@ -73,10 +73,11 @@ class BankSyncServiceTest extends TestCase
         $this->assertTrue($income->is_credit);
 
         // The client was called with the account's own id/module/credentials and a per-account instance.
-        $this->assertSame('73941722595', $fake->historyCalls[0]['account_id']);
-        $this->assertSame('cragr', $fake->historyCalls[0]['module']);
-        $this->assertSame(['login' => 'jane', 'password' => 's3cret'], $fake->historyCalls[0]['credentials']);
-        $this->assertSame('eagle'.$account->id, $fake->historyCalls[0]['instance']);
+        $this->assertSame('73941722595', $fake->streamCalls[0]['account_id']);
+        $this->assertSame('cragr', $fake->streamCalls[0]['module']);
+        $this->assertSame(['login' => 'jane', 'password' => 's3cret'], $fake->streamCalls[0]['credentials']);
+        $this->assertSame('eagle'.$account->id, $fake->streamCalls[0]['instance']);
+        $this->assertSame(201, $fake->streamCalls[0]['limit']); // cap + one truncation probe
 
         $this->assertNotNull($account->fresh()->last_synced_at);
     }
@@ -276,11 +277,34 @@ class BankSyncServiceTest extends TestCase
         $this->assertSame('new', Transaction::sole()->external_id);
     }
 
-    public function test_hard_operation_cap_still_applies_when_every_operation_is_new()
+    public function test_hard_operation_cap_marks_sync_incomplete_when_history_continues()
     {
         $account = $this->account();
         $ops = [];
         for ($i = 1; $i <= 5; $i++) {
+            $ops[] = ['id' => "op$i", 'date' => '2026-01-0'.$i, 'amount' => -1, 'label' => "Op $i"];
+        }
+        $service = $this->service($ops, $fake, maxOperations: 3);
+
+        try {
+            $service->syncAccount($account);
+            $this->fail('Expected the truncated sync to fail.');
+        } catch (WoobException $e) {
+            $this->assertStringContainsString('sync is incomplete', $e->getMessage());
+            $this->assertStringContainsString('Raise WOOB_MAX_OPERATIONS', $e->getMessage());
+        }
+
+        $this->assertSame(4, $fake->streamedOperations); // three imported + one truncation probe
+        $this->assertSame(3, Transaction::count());
+        $this->assertTrue($account->fresh()->last_sync_failed);
+        $this->assertNull($account->fresh()->last_synced_at);
+    }
+
+    public function test_history_ending_exactly_at_the_cap_is_a_success()
+    {
+        $account = $this->account();
+        $ops = [];
+        for ($i = 1; $i <= 3; $i++) {
             $ops[] = ['id' => "op$i", 'date' => '2026-01-0'.$i, 'amount' => -1, 'label' => "Op $i"];
         }
         $service = $this->service($ops, $fake, maxOperations: 3);
@@ -290,6 +314,42 @@ class BankSyncServiceTest extends TestCase
         $this->assertSame(['imported' => 3, 'skipped' => 0, 'total' => 3], $result);
         $this->assertSame(3, $fake->streamedOperations);
         $this->assertSame(3, Transaction::count());
+        $this->assertFalse($account->fresh()->last_sync_failed);
+        $this->assertNotNull($account->fresh()->last_synced_at);
+    }
+
+    public function test_cap_retry_disables_early_stop_and_a_raised_cap_imports_the_missing_tail()
+    {
+        $account = $this->account();
+        $ops = [];
+        for ($i = 1; $i <= 5; $i++) {
+            $ops[] = ['id' => "op$i", 'date' => '2026-01-0'.$i, 'amount' => -1, 'label' => "Op $i"];
+        }
+        $service = $this->service($ops, $fake, knownStreak: 2, maxOperations: 3);
+
+        try {
+            $service->syncAccount($account);
+            $this->fail('Expected the first capped sync to fail.');
+        } catch (WoobException) {
+            $this->assertTrue($account->fresh()->last_sync_failed);
+        }
+
+        // Even though two known operations would normally trigger the streak,
+        // the failed cap attempt forces this retry through the truncation probe.
+        try {
+            $service->syncAccount($account->fresh());
+            $this->fail('Expected the same cap to remain incomplete.');
+        } catch (WoobException) {
+            $this->assertSame(4, $fake->streamedOperations);
+            $this->assertTrue($account->fresh()->last_sync_failed);
+        }
+
+        $service = $this->service($ops, $fake, knownStreak: 2, maxOperations: 5);
+        $result = $service->syncAccount($account->fresh());
+
+        $this->assertSame(['imported' => 2, 'skipped' => 3, 'total' => 5], $result);
+        $this->assertSame(5, Transaction::count());
+        $this->assertFalse($account->fresh()->last_sync_failed);
     }
 
     public function test_zero_known_streak_disables_early_stop()
@@ -341,6 +401,25 @@ class BankSyncServiceTest extends TestCase
         $this->assertFalse($account->fresh()->last_sync_failed);
     }
 
+    public function test_failure_flag_marks_the_attempt_until_confirmed_completion()
+    {
+        $account = $this->account();
+        $service = $this->service([
+            ['id' => 'op1', 'date' => '2026-01-05', 'amount' => -1, 'label' => 'One'],
+            ['id' => 'op2', 'date' => '2026-01-06', 'amount' => -1, 'label' => 'Two'],
+        ], $fake);
+        $duringAttempt = [];
+        $fake->afterOperation = function () use ($account, &$duringAttempt): void {
+            $duringAttempt[] = $account->fresh()->last_sync_failed;
+        };
+
+        $result = $service->syncAccount($account);
+
+        $this->assertSame(['imported' => 2, 'skipped' => 0, 'total' => 2], $result);
+        $this->assertSame([true, true], $duringAttempt);
+        $this->assertFalse($account->fresh()->last_sync_failed);
+    }
+
     public function test_empty_first_sync_is_allowed()
     {
         $account = $this->account();
@@ -354,20 +433,16 @@ class BankSyncServiceTest extends TestCase
         $this->assertNotNull($account->fresh()->last_synced_at);
     }
 
-    public function test_zero_operations_after_failure_keep_retry_protection()
+    public function test_zero_operations_after_failure_recovers_when_no_transactions_exist()
     {
         $account = $this->account(['last_sync_failed' => true]);
         $service = $this->service([], $fake);
 
-        try {
-            $service->syncAccount($account);
-            $this->fail('Expected an unconfirmed empty response to fail.');
-        } catch (WoobException $e) {
-            $this->assertStringContainsString('no operations', $e->getMessage());
-        }
+        $result = $service->syncAccount($account);
 
-        $this->assertTrue($account->fresh()->last_sync_failed);
-        $this->assertNull($account->fresh()->last_synced_at);
+        $this->assertSame(['imported' => 0, 'skipped' => 0, 'total' => 0], $result);
+        $this->assertFalse($account->fresh()->last_sync_failed);
+        $this->assertNotNull($account->fresh()->last_synced_at);
     }
 
     public function test_zero_operations_with_existing_transactions_is_not_a_success()

@@ -326,11 +326,11 @@ class WoobClientTest extends TestCase
             $ops[] = $op;
 
             return true;
-        });
+        }, 201);
 
         $this->assertSame(['op1', 'op2'], array_column($ops, 'id'));
         $this->assertSame(['seen' => 2, 'stoppedEarly' => false], $result);
-        $this->assertSame("'woob' 'bank' 'history' '12345@eagle7' '--count' '200' '-f' 'json_line'", $captured['command']);
+        $this->assertSame("'woob' 'bank' 'history' '12345@eagle7' '--count' '201' '-f' 'json_line'", $captured['command']);
         $this->assertSame('1', $captured['env']['PYTHONUNBUFFERED']);
         $this->assertSame(7, $captured['timeout']);
         $this->assertSame(1024, $captured['maxOutput']);
@@ -456,7 +456,7 @@ fwrite(STDOUT, "{\"id\":\"op1\"}\n");
 fflush(STDOUT);
 fwrite(STDOUT, "{\"id\":\"op2\"}\n");
 fflush(STDOUT);
-usleep(500000);
+sleep(5);
 file_put_contents(__DIR__.'/completed', 'yes');
 PHP);
 
@@ -471,8 +471,34 @@ PHP);
 
             $this->assertSame(['seen' => 2, 'stoppedEarly' => true], $result);
             $this->assertSame(['op1', 'op2'], $ops);
-            usleep(700000);
             $this->assertFileDoesNotExist(dirname($script).'/completed');
+            $this->assertFakeWorkdirRemoved($script);
+        } finally {
+            $this->removeFakeWoobProcess($script);
+        }
+    }
+
+    public function test_real_stream_process_early_stop_drains_stderr_before_kill()
+    {
+        $script = $this->makeFakeWoobProcess(<<<'PHP'
+file_put_contents(__DIR__.'/backend', getenv('WOOB_BACKENDS') ?: '');
+fwrite(STDOUT, "{\"id\":\"op1\"}\n");
+fflush(STDOUT);
+fwrite(STDERR, "Bug(eagle7): backend exploded\n");
+fflush(STDERR);
+sleep(5);
+PHP);
+
+        try {
+            $client = new WoobClient(binary: $script, timeout: 5, maxOutput: 1024, maxOperations: 200);
+
+            try {
+                $client->streamHistory('12345', 'cragr', ['login' => 'jane'], 'eagle7', fn () => false);
+                $this->fail('Expected the drained backend error to fail the stream.');
+            } catch (WoobException $e) {
+                $this->assertStringContainsString('backend exploded', $e->getMessage());
+            }
+
             $this->assertFakeWorkdirRemoved($script);
         } finally {
             $this->removeFakeWoobProcess($script);
@@ -515,6 +541,24 @@ PHP);
         try {
             $client->streamHistory('12345', 'cragr', ['login' => 'jane'], 'eagle7', fn () => false);
             $this->fail('Expected the process error to be preserved.');
+        } catch (WoobException $e) {
+            $this->assertStringContainsString('backend crashed', $e->getMessage());
+        }
+
+        $this->assertDirectoryDoesNotExist($captured['workdir']);
+    }
+
+    public function test_stream_history_surfaces_stderr_when_early_stop_killed_the_child()
+    {
+        $client = $this->clientWithStreamRunner(function (string $command, array $env, int $timeout, int $maxOutput, callable $onChunk) {
+            $onChunk("{\"id\":\"op1\"}\n");
+
+            return ['stderr' => 'Bug(eagle7): backend crashed', 'exitCode' => 1, 'stoppedEarly' => true];
+        }, $captured);
+
+        try {
+            $client->streamHistory('12345', 'cragr', ['login' => 'jane'], 'eagle7', fn () => false);
+            $this->fail('Expected the backend error to be preserved.');
         } catch (WoobException $e) {
             $this->assertStringContainsString('backend crashed', $e->getMessage());
         }

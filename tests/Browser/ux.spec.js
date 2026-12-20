@@ -68,6 +68,23 @@ test('dark mode passes automated WCAG checks', async ({ page }) => {
     }
 });
 
+test('button controls use a pointer cursor', async ({ page }) => {
+    const controls = [
+        [`/?month=${month}`, ['Go']],
+        [`/transactions?month=${month}`, ['Filter']],
+        ['/profile', ['Update Password', 'Log out', 'Sync now', 'Remove']],
+    ];
+
+    for (const [url, names] of controls) {
+        await page.goto(url);
+        for (const name of names) {
+            const button = page.getByRole('button', { name, exact: true });
+            await expect(button).toBeVisible();
+            await expect(button).toHaveCSS('cursor', 'pointer');
+        }
+    }
+});
+
 test('transaction dialog contains and restores keyboard focus', async ({ page }) => {
     await page.goto(`/transactions?month=${month}`);
     const opener = page.locator('[data-modal-open="add-transaction-modal"]').first();

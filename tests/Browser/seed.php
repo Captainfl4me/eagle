@@ -17,6 +17,13 @@ $user = User::create([
     'password' => Hash::make('browser-password'),
 ]);
 
+$user->bankAccounts()->create([
+    'name' => 'Checking',
+    'backend' => 'cragr',
+    'account_id' => 'browser-checking',
+    'credentials' => ['login' => 'browser', 'password' => 'not-used'],
+]);
+
 $month = now()->startOfMonth();
 $groceries = $user->budgets()->create([
     'name' => 'Groceries',

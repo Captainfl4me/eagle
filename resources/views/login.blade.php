@@ -1,71 +1,30 @@
-<!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
-    <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
+@extends('layouts.guest')
 
-        <title>{{ config('app.name', 'Laravel') }} - Login</title>
+@section('title', 'Log in')
 
-        <!-- Fonts -->
-        <link rel="preconnect" href="https://fonts.bunny.net">
-        <link href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600" rel="stylesheet" />
+@section('content')
+    <div>
+        <a href="{{ url('/') }}" class="link text-sm">← Back to home</a>
+        <h1 class="page-title mt-4 text-center">Log in to {{ config('app.name', 'Eagle Budget') }}</h1>
+    </div>
 
-        @vite(['resources/css/app.css', 'resources/js/app.js'])
-    </head>
-    <body class="bg-background text-text flex p-6 lg:p-8 items-center lg:justify-center min-h-screen flex-col">
-        <div class="w-full max-w-md space-y-8">
-            <div class="flex justify-between items-start">
-                <a href="/" class="text-sm text-muted hover:text-text">← Back to Home</a>
-                <h1 class="text-2xl font-bold text-center flex-1 text-center">Login to {{ config('app.name', 'Laravel') }}</h1>
-            </div>
-
-            <form method="POST" action="{{ route('login') }}" class="space-y-6">
-                @csrf
-
-                <!-- Username -->
-                <div>
-                    <label for="username" class="block text-sm font-medium mb-2">Username</label>
-                    <input
-                        type="text"
-                        name="username"
-                        id="username"
-                        value="{{ old('username') }}"
-                        required
-                        class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
-                    >
-                    @error('username')
-                        <p class="mt-1 text-sm text-alert">{{ $message }}</p>
-                    @enderror
-                </div>
-
-                <!-- Password -->
-                <div>
-                    <label for="password" class="block text-sm font-medium mb-2">Password</label>
-                    <input
-                        type="password"
-                        name="password"
-                        id="password"
-                        required
-                        class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
-                    >
-                    @error('password')
-                        <p class="mt-1 text-sm text-alert">{{ $message }}</p>
-                    @enderror
-                </div>
-
-                <!-- Submit -->
-                <button
-                    type="submit"
-                    class="w-full bg-primary text-white py-2 px-4 rounded-lg hover:bg-secondary transition-colors"
-                >
-                    Sign In
-                </button>
-            </form>
-
-            <p class="mt-6 text-center text-sm">
-                Don't have an account?
-                <a href="{{ route('register') }}" class="text-primary hover:underline">Register here</a>
-            </p>
+    <form method="POST" action="{{ route('login') }}" class="mt-8 space-y-5">
+        @csrf
+        <div>
+            <label for="username" class="label">Username</label>
+            <input type="text" name="username" id="username" value="{{ old('username') }}" required autofocus autocomplete="username" class="input" @if ($errors->has('username')) aria-describedby="username-error" @endif aria-invalid="{{ $errors->has('username') ? 'true' : 'false' }}">
+            @include('partials.field-error', ['field' => 'username'])
         </div>
-    </body>
-</html>
+        <div>
+            <label for="password" class="label">Password</label>
+            <input type="password" name="password" id="password" required autocomplete="current-password" class="input" @if ($errors->has('password')) aria-describedby="password-error" @endif aria-invalid="{{ $errors->has('password') ? 'true' : 'false' }}">
+            @include('partials.field-error', ['field' => 'password'])
+        </div>
+        <button type="submit" class="btn-primary w-full">Sign in</button>
+    </form>
+
+    <p class="mt-6 text-center text-sm text-muted">
+        Don't have an account?
+        <a href="{{ route('register') }}" class="link">Register here</a>
+    </p>
+@endsection

@@ -5,11 +5,16 @@
 @source '../**/*.blade.php';
 @source '../**/*.js';
 
-@theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
-        'Segoe UI Symbol', 'Noto Color Emoji';
+@font-face {
+    font-family: 'Instrument Sans';
+    src: url('/fonts/instrument-sans.woff2') format('woff2');
+    font-style: normal;
+    font-weight: 400 700;
+    font-display: swap;
+}
 
-    /* Color palette (references theme variables so a media query can flip them) */
+@theme {
+    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
     --color-primary: var(--theme-primary);
     --color-primary-text: var(--theme-primary-text);
     --color-secondary: var(--theme-secondary);
@@ -18,41 +23,235 @@
     --color-text: var(--theme-text);
     --color-text-white: var(--theme-text-white);
     --color-alert: var(--theme-alert);
-
-    /* Surfaces, borders and muted text (also flipped by the dark media query) */
     --color-surface: var(--theme-surface);
     --color-surface-alt: var(--theme-surface-alt);
     --color-muted: var(--theme-muted);
     --color-line: var(--theme-line);
+    --color-control: var(--theme-control);
+    --color-focus: var(--theme-focus);
+    --color-success: var(--theme-success);
+    --color-success-surface: var(--theme-success-surface);
+    --color-danger: var(--theme-danger);
+    --color-danger-surface: var(--theme-danger-surface);
+    --color-on-danger: var(--theme-on-danger);
 }
 
 :root {
     color-scheme: light;
-    --theme-primary: #0484CD;
+    --theme-primary: #036b9a;
     --theme-primary-text: #ffffff;
     --theme-secondary: #065298;
-    --theme-background: #FDFDFC;
+    --theme-background: #fdfdfc;
     --theme-background-dark: #0a0a0a;
-    --theme-text: #0E2742;
-    --theme-text-white: #F7F9FB;
-    --theme-alert: #ef4444; /* custom alert color */
-    --theme-surface: #ffffff;      /* cards, inputs */
-    --theme-surface-alt: #f3f4f6;  /* subtle backgrounds (status banners, hovers) */
-    --theme-muted: #6b7280;        /* secondary text */
-    --theme-line: #d1d5db;         /* borders */
+    --theme-text: #0e2742;
+    --theme-text-white: #f7f9fb;
+    --theme-alert: #b91c1c;
+    --theme-surface: #ffffff;
+    --theme-surface-alt: #f3f4f6;
+    --theme-muted: #5b6270;
+    --theme-line: #d1d5db;
+    --theme-control: #6b7280;
+    --theme-focus: #065298;
+    --theme-success: #047857;
+    --theme-success-surface: #ecfdf5;
+    --theme-danger: #b91c1c;
+    --theme-danger-surface: #fef2f2;
+    --theme-on-danger: #ffffff;
+    --theme-chart-spent: #c2410c;
 }
 
-/* OS-based (media) theming: flip the palette variables when the OS is dark */
 @media (prefers-color-scheme: dark) {
     :root {
         color-scheme: dark;
+        --theme-primary: #55b7f3;
+        --theme-primary-text: #0e2742;
+        --theme-secondary: #93c5fd;
         --theme-background: #0a0a0a;
-        --theme-background-dark: #FDFDFC;
-        --theme-text: #F7F9FB;
-        --theme-text-white: #0E2742;
+        --theme-background-dark: #fdfdfc;
+        --theme-text: #f7f9fb;
+        --theme-text-white: #0e2742;
+        --theme-alert: #fca5a5;
         --theme-surface: #171717;
         --theme-surface-alt: #262626;
-        --theme-muted: #a3a3a3;
-        --theme-line: #404040;
+        --theme-muted: #b5b5b5;
+        --theme-line: #525252;
+        --theme-control: #a3a3a3;
+        --theme-focus: #55b7f3;
+        --theme-success: #6ee7b7;
+        --theme-success-surface: #052e22;
+        --theme-danger: #fca5a5;
+        --theme-danger-surface: #450a0a;
+        --theme-on-danger: #450a0a;
+        --theme-chart-spent: #fdba74;
+    }
+}
+
+@layer base {
+    * {
+        border-color: var(--theme-line);
+    }
+
+    html {
+        background: var(--theme-background);
+    }
+
+    body {
+        font-family: var(--font-sans);
+    }
+
+    :focus-visible {
+        outline: 3px solid var(--theme-focus);
+        outline-offset: 3px;
+    }
+
+    summary {
+        cursor: pointer;
+    }
+
+    input[type='date'],
+    input[type='month'] {
+        min-width: 0;
+        max-width: 100%;
+    }
+}
+
+@layer components {
+    .skip-link {
+        @apply fixed left-4 top-3 z-[100] -translate-y-24 rounded-lg bg-surface px-4 py-3 font-semibold text-text shadow-lg transition-transform focus:translate-y-0;
+    }
+
+    .page-header {
+        @apply mb-6 flex flex-col gap-4 sm:mb-8 sm:flex-row sm:items-center sm:justify-between;
+    }
+
+    .page-title {
+        @apply text-2xl font-bold tracking-tight text-text sm:text-3xl;
+    }
+
+    .card {
+        @apply min-w-0 rounded-xl border border-line bg-surface p-4 text-text shadow-sm sm:p-5;
+    }
+
+    .btn,
+    .btn-primary,
+    .btn-secondary,
+    .btn-danger,
+    .btn-ghost {
+        @apply inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 rounded-lg px-4 py-2 text-center text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60;
+    }
+
+    .btn-primary {
+        @apply bg-primary text-primary-text hover:bg-secondary;
+    }
+
+    .btn-secondary {
+        @apply border border-control bg-surface text-text hover:bg-surface-alt;
+    }
+
+    .btn-danger {
+        @apply bg-danger text-on-danger hover:opacity-90;
+    }
+
+    .btn-ghost {
+        @apply bg-transparent text-primary hover:bg-surface-alt;
+    }
+
+    .label {
+        @apply mb-1.5 block text-sm font-medium text-text;
+    }
+
+    .input {
+        @apply min-h-11 w-full min-w-0 max-w-full rounded-lg border border-control bg-surface px-3 py-2 text-base text-text shadow-sm placeholder:text-muted focus:border-primary focus:outline-none focus:ring-2 focus:ring-focus/30;
+    }
+
+    .help {
+        @apply mt-1.5 text-sm leading-relaxed text-muted;
+    }
+
+    .field-error {
+        @apply mt-1.5 text-sm font-medium text-danger;
+    }
+
+    .link {
+        @apply rounded-sm font-medium text-primary underline decoration-primary/50 underline-offset-4 hover:decoration-primary;
+    }
+
+    .disclosure-summary {
+        @apply flex min-h-11 cursor-pointer list-none items-center gap-2;
+    }
+
+    .disclosure-summary::-webkit-details-marker {
+        display: none;
+    }
+
+    .disclosure-summary::after {
+        content: '▾';
+        margin-left: auto;
+        font-size: 0.875rem;
+        line-height: 1;
+        transition: transform 150ms ease;
+    }
+
+    details[open] > .disclosure-summary::after {
+        transform: rotate(180deg);
+    }
+
+    .nav-link {
+        @apply inline-flex min-h-11 items-center justify-center rounded-lg px-3 py-2 text-sm font-medium text-gray-100 hover:bg-white/10 hover:text-white;
+    }
+
+    .nav-link-active {
+        @apply bg-white/15 text-white underline underline-offset-4;
+    }
+
+    .alert {
+        @apply rounded-xl border px-4 py-3 text-sm leading-relaxed;
+    }
+
+    .alert-success {
+        @apply border-success/40 bg-success-surface text-success;
+    }
+
+    .alert-error {
+        @apply border-danger/40 bg-danger-surface text-danger;
+    }
+
+    .badge {
+        @apply inline-flex items-center rounded-full border border-line bg-surface-alt px-2.5 py-1 text-xs font-medium text-muted;
+    }
+
+    .amount-positive {
+        @apply font-semibold text-success;
+    }
+
+    .amount-negative {
+        @apply font-semibold text-danger;
+    }
+
+    .chart-container {
+        @apply relative h-72 min-w-0 w-full;
+    }
+
+    .modal {
+        @apply m-auto max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-y-auto rounded-xl border border-line bg-surface p-0 text-text shadow-xl;
+    }
+
+    .modal::backdrop {
+        background: rgb(0 0 0 / 0.55);
+    }
+
+    .preview-pie {
+        background: conic-gradient(var(--color-primary) 0 55%, var(--color-secondary) 55% 80%, var(--color-muted) 80% 100%);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
     }
 }

@@ -12,7 +12,7 @@ document.addEventListener('DOMContentLoaded', () => {
         backendToggle.addEventListener('click', () => {
             const current = document.getElementById('backend').value;
             document.getElementById('backend-field').innerHTML =
-                '<input type="text" name="backend" id="backend" required placeholder="e.g., cragr" class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent" />';
+                '<input type="text" name="backend" id="backend" required placeholder="e.g., cragr" class="input" />';
             const input = document.getElementById('backend');
             input.value = current;
             input.focus();
@@ -23,7 +23,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const accountsArea = document.getElementById('accounts-area');
     const form = document.getElementById('bank-account-form');
 
-    const inputClasses = 'w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent';
+    const inputClasses = 'input';
 
     /*
      * Visual validation: inputs that fail the browser's native form checks
@@ -69,6 +69,8 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     checkButton.addEventListener('click', async () => {
+        checkButton.disabled = true;
+        checkButton.setAttribute('aria-busy', 'true');
         hint.textContent = 'Contacting your bank via woob…';
 
         try {
@@ -99,6 +101,9 @@ document.addEventListener('DOMContentLoaded', () => {
                 : 'Connection OK, but this backend returned no account — enter the id manually.';
         } catch (e) {
             hint.textContent = 'Connection failed: ' + e.message;
+        } finally {
+            checkButton.disabled = false;
+            checkButton.removeAttribute('aria-busy');
         }
     });
 

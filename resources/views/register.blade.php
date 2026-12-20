@@ -1,77 +1,35 @@
-<!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
-    <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
+@extends('layouts.guest')
 
-        <title>{{ config('app.name', 'Laravel') }} - Register</title>
+@section('title', 'Register')
 
-        <link rel="preconnect" href="https://fonts.bunny.net">
-        <link href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600" rel="stylesheet" />
+@section('content')
+    <div>
+        <a href="{{ url('/') }}" class="link text-sm">← Back to home</a>
+        <h1 class="page-title mt-4 text-center">Register for {{ config('app.name', 'Eagle Budget') }}</h1>
+    </div>
 
-        @vite(['resources/css/app.css', 'resources/js/app.js'])
-    </head>
-    <body class="bg-background text-text flex p-6 lg:p-8 items-center lg:justify-center min-h-screen flex-col">
-        <div class="w-full lg:max-w-md max-w-[335px] space-y-8">
-            <div class="flex justify-between items-start">
-                <a href="/" class="text-sm text-muted hover:text-text">← Back to Home</a>
-                <h1 class="text-2xl font-semibold text-center flex-1">Register to {{ config('app.name', 'Laravel') }}</h1>
-            </div>
-
-            <form method="POST" action="{{ route('register') }}" class="space-y-4">
-                @csrf
-
-                <div>
-                    <label for="username" class="block text-sm font-medium mb-1">Username</label>
-                    <input
-                        type="text"
-                        name="username"
-                        id="username"
-                        value="{{ old('username') }}"
-                        required
-                        class="w-full px-3 py-2 rounded-md border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
-                    >
-                    @error('username')
-                        <p class="text-alert text-sm mt-1">{{ $message }}</p>
-                    @enderror
-                </div>
-
-                <div>
-                    <label for="password" class="block text-sm font-medium mb-1">Password</label>
-                    <input
-                        type="password"
-                        name="password"
-                        id="password"
-                        required
-                        class="w-full px-3 py-2 rounded-md border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
-                    >
-                    @error('password')
-                        <p class="text-alert text-sm mt-1">{{ $message }}</p>
-                    @enderror
-                </div>
-
-                <div>
-                    <label for="password_confirmation" class="block text-sm font-medium mb-1">Confirm Password</label>
-                    <input
-                        type="password"
-                        name="password_confirmation"
-                        id="password_confirmation"
-                        required
-                        class="w-full px-3 py-2 rounded-md border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
-                    >
-                </div>
-
-                <button
-                    type="submit"
-                    class="w-full px-4 py-2 bg-primary text-white rounded-md font-medium hover:bg-secondary transition-colors"
-                >
-                    Register
-                </button>
-            </form>
-
-            <p class="mt-4 text-sm text-center">
-                Already have an account? <a href="{{ route('login') }}" class="underline">Log in</a>
-            </p>
+    <form method="POST" action="{{ route('register') }}" class="mt-8 space-y-5">
+        @csrf
+        <div>
+            <label for="username" class="label">Username</label>
+            <input type="text" name="username" id="username" value="{{ old('username') }}" required autofocus autocomplete="username" class="input" @if ($errors->has('username')) aria-describedby="username-error" @endif aria-invalid="{{ $errors->has('username') ? 'true' : 'false' }}">
+            @include('partials.field-error', ['field' => 'username'])
         </div>
-    </body>
-</html>
+        <div>
+            <label for="password" class="label">Password</label>
+            <input type="password" name="password" id="password" required minlength="8" autocomplete="new-password" class="input" aria-describedby="password-hint @if ($errors->has('password')) password-error @endif" aria-invalid="{{ $errors->has('password') ? 'true' : 'false' }}">
+            <p id="password-hint" class="help">Use at least 8 characters.</p>
+            @include('partials.field-error', ['field' => 'password'])
+        </div>
+        <div>
+            <label for="password_confirmation" class="label">Confirm password</label>
+            <input type="password" name="password_confirmation" id="password_confirmation" required minlength="8" autocomplete="new-password" class="input">
+        </div>
+        <button type="submit" class="btn-primary w-full">Register</button>
+    </form>
+
+    <p class="mt-6 text-center text-sm text-muted">
+        Already have an account?
+        <a href="{{ route('login') }}" class="link">Log in</a>
+    </p>
+@endsection

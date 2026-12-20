@@ -1,99 +1,100 @@
-<!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
-    <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>{{ config('app.name', 'Laravel') }} - Categorization rules</title>
-        <link rel="preconnect" href="https://fonts.bunny.net">
-        <link href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600" rel="stylesheet" />
-        @vite(['resources/css/app.css', 'resources/js/app.js'])
-    </head>
-    <body class="bg-background text-text flex min-h-screen flex-col">
-    @include('partials.header')
-        <div class="w-full max-w-lg mx-auto px-4 py-8 space-y-6">
-            <h1 class="text-2xl font-bold text-center">Categorization rules</h1>
-            <p class="text-sm text-muted text-center">
-                Synced transactions are auto-categorized: the first rule whose keyword is contained in the transaction name (case-insensitive) wins.
-                Example: keyword “super u” → Food.
-            </p>
+@extends('layouts.app')
 
-            @if (session('status'))
-                <div class="p-3 text-sm bg-surface-alt text-text rounded">{{ session('status') }}</div>
-            @endif
+@section('title', 'Categorization rules')
 
-            @if ($errors->any())
-                <div class="p-3 text-sm bg-surface-alt text-text rounded border border-line">
-                    <ul class="space-y-1 list-disc list-inside text-red-600 dark:text-red-400">
-                        @foreach ($errors->all() as $error)
-                            <li>{{ $error }}</li>
-                        @endforeach
-                    </ul>
-                </div>
-            @endif
-
-            <a href="{{ route('transactions.index') }}" class="block text-center text-sm text-primary hover:underline">&larr; Back to transactions</a>
-
-            @if ($budgets->isEmpty())
-                <p class="text-center text-muted">Create a budget first: rules file transactions into one of your budgets.</p>
-            @else
-                <!-- Add a rule -->
-                <form method="POST" action="{{ route('category-rules.store') }}" class="space-y-3 p-4 border border-line rounded-lg bg-surface">
-                    @csrf
-                    <div class="grid grid-cols-2 gap-3">
-                        <label class="text-sm space-y-1">
-                            <span class="text-muted">Keyword (contained in the name)</span>
-                            <input type="text" name="pattern" value="{{ old('pattern') }}" maxlength="255" required
-                                   class="w-full rounded-md border border-line bg-surface text-text shadow-sm text-sm @error('pattern') border-red-500 @enderror" />
-                        </label>
-                        <label class="text-sm space-y-1">
-                            <span class="text-muted">Budget (category)</span>
-                            <select name="budget_id" required
-                                    class="w-full rounded-md border border-line bg-surface text-text shadow-sm text-sm @error('budget_id') border-red-500 @enderror">
-                                @foreach ($budgets as $budget)
-                                    <option value="{{ $budget->id }}" @selected(old('budget_id') == $budget->id)>{{ $budget->name }}</option>
-                                @endforeach
-                            </select>
-                        </label>
-                    </div>
-                    <button type="submit" class="clickable w-full px-3 py-2 rounded-md bg-primary text-white text-sm font-medium hover:opacity-90">Add rule</button>
-                </form>
-
-                <!-- Rules list -->
-                @if ($rules->isEmpty())
-                    <p class="text-center text-muted">No rules yet.</p>
-                @else
-                    <ul class="space-y-2">
-                        @foreach ($rules as $rule)
-                            <li class="p-3 border border-line rounded-lg bg-surface">
-                                <form method="POST" action="{{ route('category-rules.update', $rule->id) }}" class="flex flex-wrap items-center gap-2">
-                                    @csrf
-                                    @method('PATCH')
-                                    <input type="text" name="pattern" value="{{ old('pattern', $rule->pattern) }}" maxlength="255" required aria-label="Keyword"
-                                           class="flex-1 min-w-[8rem] rounded-md border border-line bg-surface text-text shadow-sm text-sm" />
-                                    <select name="budget_id" aria-label="Budget"
-                                            class="rounded-md border border-line bg-surface text-text shadow-sm text-sm">
-                                        @foreach ($budgets as $budget)
-                                            <option value="{{ $budget->id }}" @selected($rule->budget_id == $budget->id)>{{ $budget->name }}</option>
-                                        @endforeach
-                                    </select>
-                                    <button type="submit" class="clickable px-2 py-1 select-none text-sm text-primary hover:underline">Save</button>
-                                </form>
-                                <form method="POST" action="{{ route('category-rules.destroy', $rule->id) }}" data-confirm="Delete this rule? Existing transactions keep their category." class="mt-1 text-right">
-                                    @csrf
-                                    @method('DELETE')
-                                    <button type="submit" class="clickable px-2 py-1 select-none text-sm text-red-600 dark:text-red-400 hover:underline">Delete</button>
-                                </form>
-                            </li>
-                        @endforeach
-                    </ul>
-                @endif
-
-                <!-- Retro-apply: rules normally apply at import time only -->
-                <form method="POST" action="{{ route('category-rules.apply') }}" class="text-center">
-                    @csrf
-                    <button type="submit" class="clickable px-3 py-1.5 rounded-md border border-line bg-surface hover:bg-surface-alt text-sm">Apply rules to existing uncategorized transactions</button>
-                </form>
-            @endif
+@section('content')
+    <a href="{{ route('transactions.index') }}" class="link text-sm">← Back to transactions</a>
+    <div class="page-header mt-4">
+        <div>
+            <h1 class="page-title">Categorization rules</h1>
+            <p class="help">Synced transactions are auto-categorized using the first rule whose keyword appears in the transaction name, case-insensitive.</p>
         </div>
-    </body>
-</html>
+    </div>
+
+    @if ($budgets->isEmpty())
+        <div class="card py-10 text-center">
+            <h2 class="text-lg font-semibold">Create a budget first</h2>
+            <p class="mt-2 text-muted">Rules file transactions into one of your budgets.</p>
+            <a href="{{ route('budgets.create') }}" class="btn-primary mt-5">Create a budget</a>
+        </div>
+    @else
+        <div class="grid items-start gap-6 lg:grid-cols-[20rem_minmax(0,1fr)]">
+            <form method="POST" action="{{ route('category-rules.store') }}" class="card space-y-4">
+                @csrf
+                <h2 class="text-lg font-semibold">Add a rule</h2>
+                <p class="help">Example: keyword “super u” → Food.</p>
+                <div>
+                    <label for="pattern" class="label">Keyword contained in the name</label>
+                    <input type="text" name="pattern" id="pattern" value="{{ old('pattern') }}" maxlength="255" required class="input" @if ($errors->has('pattern')) aria-describedby="pattern-error" @endif aria-invalid="{{ $errors->has('pattern') ? 'true' : 'false' }}">
+                    @include('partials.field-error', ['field' => 'pattern'])
+                </div>
+                <div>
+                    <label for="budget_id" class="label">Budget (category)</label>
+                    <select name="budget_id" id="budget_id" required class="input">
+                        @foreach ($budgets as $budget)
+                            <option value="{{ $budget->id }}" @selected(old('budget_id') == $budget->id)>{{ $budget->name }}</option>
+                        @endforeach
+                    </select>
+                    @include('partials.field-error', ['field' => 'budget_id'])
+                </div>
+                <button type="submit" class="btn-primary w-full">Add rule</button>
+            </form>
+
+            <div class="min-w-0 space-y-6">
+                <section aria-labelledby="rules-title">
+                    <h2 id="rules-title" class="mb-4 text-lg font-semibold">Your rules</h2>
+                    @if ($rules->isEmpty())
+                        <div class="card text-muted">No rules yet.</div>
+                    @else
+                        <ul class="space-y-3">
+                            @foreach ($rules as $rule)
+                                <li class="card">
+                                    <div class="flex flex-wrap items-start justify-between gap-3">
+                                        <div>
+                                            <h3 class="font-semibold">{{ $rule->pattern }}</h3>
+                                            <p class="text-sm text-muted">→ {{ $rule->budget->name }}</p>
+                                        </div>
+                                        <form method="POST" action="{{ route('category-rules.destroy', $rule->id) }}" data-confirm="Delete this rule? Existing transactions keep their category.">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="btn-ghost text-danger">Delete</button>
+                                        </form>
+                                    </div>
+                                    <details class="mt-3 border-t border-line pt-3">
+                                        <summary class="btn-secondary disclosure-summary w-full sm:w-auto">Edit</summary>
+                                        <form method="POST" action="{{ route('category-rules.update', $rule->id) }}" class="mt-4 grid gap-4 sm:grid-cols-2">
+                                            @csrf
+                                            @method('PATCH')
+                                            <div>
+                                                <label for="rule-pattern-{{ $rule->id }}" class="label">Keyword</label>
+                                                <input type="text" name="pattern" id="rule-pattern-{{ $rule->id }}" value="{{ old('pattern', $rule->pattern) }}" maxlength="255" required class="input">
+                                            </div>
+                                            <div>
+                                                <label for="rule-budget-{{ $rule->id }}" class="label">Budget</label>
+                                                <select name="budget_id" id="rule-budget-{{ $rule->id }}" class="input">
+                                                    @foreach ($budgets as $budget)
+                                                        <option value="{{ $budget->id }}" @selected($rule->budget_id == $budget->id)>{{ $budget->name }}</option>
+                                                    @endforeach
+                                                </select>
+                                            </div>
+                                            <div class="sm:col-span-2">
+                                                <button type="submit" class="btn-primary">Save changes</button>
+                                            </div>
+                                        </form>
+                                    </details>
+                                </li>
+                            @endforeach
+                        </ul>
+                    @endif
+                </section>
+
+                <form method="POST" action="{{ route('category-rules.apply') }}" class="card">
+                    @csrf
+                    <h2 class="font-semibold">Apply rules to existing transactions</h2>
+                    <p class="help">Rules normally apply at import time. This action updates existing uncategorized synced transactions.</p>
+                    <button type="submit" class="btn-secondary mt-4">Apply rules to existing uncategorized transactions</button>
+                </form>
+            </div>
+        </div>
+    @endif
+@endsection

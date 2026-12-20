@@ -8,10 +8,10 @@ Eagle is a Laravel 13 personal budget management web app. Users register, log in
 - **Profile**: view username, change password with current-password verification.
 - **Budgets**: create budgets with a starting month (`date`) and `start_amount` (initial envelope balance); list, view, and delete budgets; record budgeted amounts per month (pre-filled with the previous month's budgeted value) — realized amounts are computed on the fly from the transactions categorized into each budget (debits minus credits).
 - **Reallocations / borrowing**: move money between budgets of the same user, persisted as a month-specific ledger (`reallocations`), with a computed per-month envelope and aggregate net-borrowed metric.
-- **Dashboard**: summary view for authenticated users at `/`, including the envelope-positivity alert banner.
-- **Transactions**: monthly transaction list at `/transactions` (manual add/edit/delete, purely informative).
+- **Dashboard**: selected-month summary at `/`, with signed envelope and cash-flow charts, data-table alternatives, and actionable envelope-positivity alerts.
+- **Transactions**: monthly transaction list at `/transactions` with read-first rows, disclosed editing, filters, and manual add/edit/delete. Categorized transactions drive realized amounts.
 - **Bank sync (optional)**: bank accounts are managed on the profile page (backend picked from a dropdown of the woob modules installed on the host, several accounts can be added at once, optional "import transactions since" date) and synced via [woob](https://woob.dev) (`boobank`) through a background job with live progress on the page — imported transactions are deduplicated and arrive uncategorized, ready to be categorized on `/transactions`. Requires woob installed on the host (`pip install woob` / `apt install weboob`, no credentials needed there) and a running queue worker (`composer dev` includes `queue:listen`); configure with `WOOB_BINARY` / `WOOB_TIMEOUT`. Credentials entered in the UI are stored encrypted and used only inside an isolated per-sync woob workdir. Also syncable from cron: `php artisan bank:sync`.
-- **UI**: Blade templates styled with Tailwind CSS 4 (custom theme tokens in `resources/css/app.css`, Instrument Sans font).
+- **UI**: shared Blade layouts styled with Tailwind CSS 4, responsive navigation, accessible forms and native dialogs, visible validation feedback, WCAG AA color tokens, and self-hosted Instrument Sans. Money formatting is centralized in `app/Support/Money.php` and configured with `APP_LOCALE` / `APP_CURRENCY`.
 
 ## Getting Started
 
@@ -138,24 +138,29 @@ docker-compose -f docker-compose.yml build
 ```bash
 composer test       # config:clear then php artisan test
 php artisan test --filter=RegisterTest   # run one test
+npx playwright install chromium          # once, for browser tests
+npm run test:browser                     # Playwright + axe, isolated SQLite DB
 ```
 
 Notes:
 - PHPUnit forces in-memory SQLite (`phpunit.xml`), so every test starts fresh.
 - CSRF middleware is disabled for all tests (`tests/TestCase.php`).
+- Playwright recreates `/tmp/eagle-browser.sqlite` and serves only on `127.0.0.1:8000`; it does not use the development database. Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to reuse an existing Chromium binary.
 
 ## Project Structure
 
 ```
 app/Models/          User, Budget, BudgetMonth, Reallocation
 app/Services/        BudgetCalculator (envelope, net-borrowed, negative months)
+app/Support/         Money (localized amount and currency formatting)
 app/Http/Controllers/   Login, Register, Profile, Dashboard, Budget, Reallocation
 database/migrations/  users, budgets, budget_months, reallocations
 database/factories/   User, Budget, BudgetMonth, Reallocation
-resources/views/     login, register, profile, dashboard, budgets/, reallocations/, welcome
+resources/views/     layouts/, partials/, login, register, profile, dashboard, budgets/, reallocations/, welcome
 routes/web.php
-tests/Unit/          Login, Register, Profile, ReallocationCalculator
-tests/Feature/       Budget(routes, ownership, months), Reallocation
+tests/Unit/          Login, Register, Profile, ReallocationCalculator, Money
+tests/Feature/       Budget(routes, ownership, months), Reallocation, UiFeedback
+tests/Browser/       Playwright flows, axe-core WCAG checks, keyboard and responsive coverage
 ```
 
 ## Notes

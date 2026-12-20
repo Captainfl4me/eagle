@@ -177,7 +177,7 @@ class BudgetController extends Controller
             $prevMonth = $month->copy()->subMonth();
             $prevExists = $budget->months()->where('month', $prevMonth)->exists();
             if (! $prevExists) {
-                return redirect()->back()->withErrors(['month' => "Previous month {$prevMonth->format('Y‑m')} must be created first."]);
+                return redirect()->back()->withErrors(['month' => "Previous month {$prevMonth->format('Y‑m')} must be created first."])->withInput();
             }
         }
 
@@ -188,7 +188,7 @@ class BudgetController extends Controller
             'budgeted_amount' => $request->input('budgeted_amount'),
         ]);
 
-        return redirect()->route('budgets.show', $budget->id)->with('status', 'Month updated.');
+        return redirect()->route('budgets.show', ['id' => $budget->id, 'month' => $month->format('Y-m')])->with('status', 'Month updated.');
     }
 
     /**

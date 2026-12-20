@@ -83,7 +83,7 @@ class BudgetFeatureTest extends TestCase
         $this->realize($budget, '2024-01-15', 200);
 
         $response = $this->get(route('budgets.show', $budget->id));
-        $response->assertSee('text-green-600');
+        $response->assertSee('text-success');
 
         // Make total negative
         $budget->months()->create([
@@ -92,7 +92,7 @@ class BudgetFeatureTest extends TestCase
         ]); // now total = 500 + (100-200) + (100-1000) = -500
         $this->realize($budget, '2024-02-15', 1000);
         $response = $this->get(route('budgets.show', $budget->id));
-        $response->assertSee('text-red-600');
+        $response->assertSee('text-danger');
     }
 
     public function test_deleting_a_budget_cascades_to_month_records()

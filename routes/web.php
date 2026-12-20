@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
     // Show dashboard for authenticated users, otherwise the welcome page
-    return auth()->check() ? app(DashboardController::class)->index() : view('welcome');
+    return auth()->check() ? app(DashboardController::class)->index(request()) : view('welcome');
 });
 
 // Authentication routes

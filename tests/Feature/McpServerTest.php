@@ -9,6 +9,8 @@ use App\Models\CategoryRule;
 use App\Models\McpToken;
 use App\Models\Transaction;
 use App\Models\User;
+use Carbon\Carbon;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
@@ -69,6 +71,14 @@ class McpServerTest extends TestCase
         ], $headers);
     }
 
+    private function rawMcp(string $body)
+    {
+        return $this->call('POST', '/mcp', [], [], [], [
+            'HTTP_AUTHORIZATION' => 'Bearer '.$this->readToken,
+            'CONTENT_TYPE' => 'application/json',
+        ], $body);
+    }
+
     /**
      * Call a tool and return the decoded JSON payload of its text content.
      */
@@ -111,15 +121,17 @@ class McpServerTest extends TestCase
         $response->assertJsonPath('result', []);
     }
 
-    public function test_notifications_are_acknowledged_with_202_and_no_body()
+    public function test_requests_without_id_are_acknowledged_with_202_and_no_body()
     {
-        $response = $this->postJson('/mcp', [
-            'jsonrpc' => '2.0',
-            'method' => 'notifications/initialized',
-        ], ['Authorization' => 'Bearer '.$this->readToken]);
+        foreach (['notifications/initialized', 'ping', 'tools/list', 'unknown/method'] as $method) {
+            $response = $this->postJson('/mcp', [
+                'jsonrpc' => '2.0',
+                'method' => $method,
+            ], ['Authorization' => 'Bearer '.$this->readToken]);
 
-        $response->assertStatus(202);
-        $this->assertEmpty($response->getContent());
+            $response->assertStatus(202);
+            $this->assertEmpty($response->getContent());
+        }
     }
 
     public function test_tools_list_returns_all_tools()
@@ -144,6 +156,49 @@ class McpServerTest extends TestCase
         $this->mcp('tools/list', [], 'eagle_wrongtoken')->assertStatus(401);
     }
 
+    public function test_bearer_scheme_is_case_insensitive()
+    {
+        $this->postJson('/mcp', [
+            'jsonrpc' => '2.0',
+            'id' => 1,
+            'method' => 'ping',
+        ], ['Authorization' => 'bearer '.$this->readToken])->assertOk();
+    }
+
+    public function test_invalid_tokens_are_rate_limited_before_authentication()
+    {
+        for ($i = 0; $i < 60; $i++) {
+            $this->mcp('tools/list', [], 'eagle_wrongtoken')->assertStatus(401);
+        }
+
+        $this->mcp('tools/list', [], 'eagle_wrongtoken')->assertStatus(429);
+    }
+
+    public function test_rotating_invalid_tokens_cannot_bypass_the_ip_rate_limit()
+    {
+        for ($i = 0; $i < 120; $i++) {
+            $this->mcp('tools/list', [], 'eagle_wrongtoken_'.$i)->assertStatus(401);
+        }
+
+        $this->mcp('tools/list', [], 'eagle_wrongtoken_121')->assertStatus(429);
+    }
+
+    public function test_mcp_csrf_exemption_is_effective_when_csrf_middleware_is_enabled()
+    {
+        $middleware = new class($this->app, $this->app->make('encrypter')) extends PreventRequestForgery
+        {
+            protected function runningUnitTests()
+            {
+                return false;
+            }
+        };
+        $this->app->instance(PreventRequestForgery::class, $middleware);
+
+        $this->mcp('ping', [], $this->readToken)->assertOk();
+        $this->post('/login', ['username' => 'nobody', 'password' => 'invalid'])
+            ->assertStatus(419);
+    }
+
     public function test_unknown_method_returns_method_not_found()
     {
         $response = $this->mcp('resources/list', [], $this->readToken);
@@ -154,13 +209,57 @@ class McpServerTest extends TestCase
 
     public function test_malformed_body_returns_parse_error()
     {
-        $response = $this->call('POST', '/mcp', [], [], [], [
-            'HTTP_AUTHORIZATION' => 'Bearer '.$this->readToken,
-            'CONTENT_TYPE' => 'application/json',
-        ], 'not json');
+        $response = $this->rawMcp('not json');
 
         $response->assertStatus(400);
         $this->assertSame(-32700, $response->json('error.code'));
+    }
+
+    public function test_empty_object_and_scalar_body_return_invalid_request()
+    {
+        foreach (['{}', '"scalar"'] as $body) {
+            $response = $this->rawMcp($body);
+
+            $response->assertStatus(400);
+            $this->assertSame(-32600, $response->json('error.code'));
+            $this->assertStringNotContainsString('batch', $response->json('error.message'));
+        }
+    }
+
+    public function test_json_rpc_id_must_be_a_string_number_or_null()
+    {
+        foreach ([true, [], new \stdClass] as $id) {
+            $response = $this->postJson('/mcp', [
+                'jsonrpc' => '2.0',
+                'id' => $id,
+                'method' => 'ping',
+            ], ['Authorization' => 'Bearer '.$this->readToken]);
+
+            $response->assertStatus(400);
+            $response->assertJsonPath('error.code', -32600);
+            $response->assertJsonPath('id', null);
+        }
+
+        $this->mcp('ping', [], $this->readToken, 'request-1')
+            ->assertOk()
+            ->assertJsonPath('id', 'request-1');
+    }
+
+    public function test_batch_and_invalid_params_are_rejected()
+    {
+        $batch = $this->rawMcp('[{"jsonrpc":"2.0","id":1,"method":"ping"}]');
+        $batch->assertStatus(400)->assertJsonPath('error.code', -32600);
+
+        $this->postJson('/mcp', [
+            'id' => 1,
+            'method' => 'ping',
+        ], ['Authorization' => 'Bearer '.$this->readToken])
+            ->assertStatus(400)
+            ->assertJsonPath('error.code', -32600);
+
+        $this->mcp('tools/call', ['name' => 'list_budgets', 'arguments' => 'invalid'], $this->readToken)
+            ->assertOk()
+            ->assertJsonPath('error.code', -32602);
     }
 
     public function test_read_only_token_can_list_budgets()
@@ -182,6 +281,26 @@ class McpServerTest extends TestCase
         $this->assertSame(500.0, $result['payload']['start_amount']);
         $this->assertArrayHasKey('months', $result['payload']);
         $this->assertArrayHasKey('negative_months', $result['payload']);
+    }
+
+    public function test_budget_envelope_includes_future_months_like_the_web_index()
+    {
+        Carbon::setTestNow('2026-02-15');
+        $this->groceries->months()->create([
+            'month' => '2026-12-01',
+            'budgeted_amount' => 250,
+        ]);
+
+        $list = $this->callTool($this->readToken, 'list_budgets');
+        $listed = collect($list['payload']['budgets'])->firstWhere('id', $this->groceries->id);
+        $this->assertSame(750.0, $listed['envelope']);
+
+        $detail = $this->callTool($this->readToken, 'get_budget', ['budget_id' => $this->groceries->id]);
+        $this->assertSame(750.0, $detail['payload']['envelope']);
+
+        $response = $this->actingAs($this->user)->get(route('budgets.index'));
+        $webBudget = $response->viewData('budgets')->firstWhere('id', $this->groceries->id);
+        $this->assertSame(750.0, (float) $webBudget->total);
     }
 
     public function test_read_only_token_can_list_transactions_and_reallocations()
@@ -207,14 +326,36 @@ class McpServerTest extends TestCase
 
     public function test_read_only_token_cannot_use_write_tools()
     {
-        $result = $this->callTool($this->readToken, 'create_budget', [
-            'name' => 'Nope',
-            'start_month' => '2024-01',
-            'start_amount' => 100,
+        $transaction = Transaction::create([
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-01-01',
+            'amount' => 10,
         ]);
 
-        $this->assertTrue($result['isError']);
+        $tools = [
+            'create_budget' => ['name' => 'Nope', 'start_month' => '2024-01', 'start_amount' => 100],
+            'update_budget_month' => ['budget_id' => $this->groceries->id, 'month' => '2024-01', 'budgeted_amount' => 100],
+            'create_transaction' => ['budget_id' => $this->groceries->id, 'date' => '2024-01-02', 'amount' => 20],
+            'delete_transaction' => ['transaction_id' => $transaction->id],
+            'create_reallocation' => [
+                'recipient_budget_id' => $this->groceries->id,
+                'source_budget_id' => $this->rent->id,
+                'month' => '2024-01',
+                'amount' => 20,
+            ],
+            'delete_budget' => ['budget_id' => $this->rent->id],
+        ];
+
+        foreach ($tools as $tool => $arguments) {
+            $result = $this->callTool($this->readToken, $tool, $arguments);
+            $this->assertTrue($result['isError'], $tool);
+        }
+
         $this->assertDatabaseMissing('budgets', ['name' => 'Nope']);
+        $this->assertDatabaseHas('transactions', ['id' => $transaction->id, 'amount' => 10]);
+        $this->assertDatabaseHas('budgets', ['id' => $this->rent->id]);
+        $this->assertSame(0, $this->groceries->months()->count());
+        $this->assertSame(0, $this->groceries->reallocationsIn()->count());
     }
 
     public function test_full_token_can_create_budget_and_update_month()
@@ -334,6 +475,19 @@ class McpServerTest extends TestCase
         ]);
 
         $this->assertTrue($result['isError']);
+    }
+
+    public function test_amounts_beyond_the_database_limit_return_tool_error()
+    {
+        $result = $this->callTool($this->fullToken, 'create_budget', [
+            'name' => 'Huge',
+            'start_month' => '2024-01',
+            'start_amount' => 1e300,
+        ]);
+
+        $this->assertTrue($result['isError']);
+        $this->assertStringContainsString('at most 9999999999999.99', $result['text']);
+        $this->assertDatabaseMissing('budgets', ['name' => 'Huge']);
     }
 
     public function test_unknown_tool_returns_invalid_params_error()

@@ -19,14 +19,11 @@ class AuthenticateMcpToken
     {
         $header = (string) $request->header('Authorization', '');
 
-        if (! str_starts_with($header, 'Bearer ')) {
+        if (! preg_match('/^Bearer\s+(\S+)$/i', trim($header), $matches)) {
             return $this->deny('Missing bearer token. Send "Authorization: Bearer <token>".');
         }
 
-        $plain = trim(substr($header, strlen('Bearer ')));
-        if ($plain === '') {
-            return $this->deny('Missing bearer token. Send "Authorization: Bearer <token>".');
-        }
+        $plain = $matches[1];
 
         $token = McpToken::findByPlainToken($plain);
         if (! $token) {

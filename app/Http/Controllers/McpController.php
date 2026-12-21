@@ -20,12 +20,20 @@ class McpController extends Controller
     {
         $payload = json_decode($request->getContent(), true);
 
-        if (! is_array($payload)) {
-            return $this->jsonRpcError(null, -32700, 'Parse error: body must be a JSON-RPC 2.0 object.', 400);
+        if (json_last_error() !== JSON_ERROR_NONE) {
+            return $this->jsonRpcError(null, -32700, 'Parse error: body must be valid JSON.', 400);
+        }
+
+        if (! is_array($payload) || $payload === []) {
+            return $this->jsonRpcError(null, -32600, 'Invalid Request: expected a JSON-RPC 2.0 object.', 400);
         }
 
         if (array_is_list($payload)) {
             return $this->jsonRpcError(null, -32600, 'Invalid Request: batch requests are not supported.', 400);
+        }
+
+        if (array_key_exists('id', $payload) && ! $this->validId($payload['id'])) {
+            return $this->jsonRpcError(null, -32600, 'Invalid Request: "id" must be a string, number, or null.', 400);
         }
 
         if (($payload['jsonrpc'] ?? null) !== '2.0') {
@@ -47,6 +55,11 @@ class McpController extends Controller
         }
 
         return response()->json($response);
+    }
+
+    private function validId(mixed $id): bool
+    {
+        return $id === null || is_string($id) || is_int($id) || (is_float($id) && is_finite($id));
     }
 
     private function jsonRpcError(mixed $id, int $code, string $message, int $status): JsonResponse

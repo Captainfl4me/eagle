@@ -44,17 +44,16 @@ class AppServiceProvider extends ServiceProvider
             ];
         });
 
-        // Rate limiter for the MCP endpoint. Keyed on the bearer token from
-        // the Authorization header (hashed, never stored raw) plus the client
-        // IP, so one agent cannot exhaust the allowance of another and
-        // unauthenticated callers are limited per IP. Resolved from the header
-        // directly so it does not depend on middleware ordering.
+        // Rate limiter for the MCP endpoint. Each bearer token (hashed, never
+        // stored raw) gets 60 requests/min per IP, with a 120 requests/min hard
+        // cap per IP to cover anonymous callers and rotations of invalid tokens.
         RateLimiter::for('mcp', function (Request $request) {
             $header = (string) $request->header('Authorization', '');
-            $plain = str_starts_with($header, 'Bearer ') ? trim(substr($header, strlen('Bearer '))) : '';
-            $key = $plain !== '' ? 'mcp:token:'.hash('sha256', $plain) : 'mcp:ip:'.$request->ip();
+            $plain = preg_match('/^Bearer\s+(\S+)$/i', trim($header), $matches) ? $matches[1] : '';
+            $key = $plain !== '' ? 'mcp:token:'.hash('sha256', $plain) : 'mcp:anonymous';
 
             return [
+                Limit::perMinute(120)->by('mcp:ip:'.$request->ip()),
                 Limit::perMinute(60)->by($key.'|'.$request->ip()),
             ];
         });

@@ -70,6 +70,14 @@ class McpTokenTest extends TestCase
         $mcp->assertOk();
     }
 
+    public function test_token_hash_is_hidden_from_serialization()
+    {
+        [$token] = McpToken::generate($this->user, 'Agent', McpToken::SCOPE_READ);
+
+        $this->assertArrayNotHasKey('token_hash', $token->toArray());
+        $this->assertStringNotContainsString($token->token_hash, $token->toJson());
+    }
+
     public function test_create_token_validates_input()
     {
         $this->actingAs($this->user)->post(route('mcp.tokens.store'), [

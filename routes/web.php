@@ -35,7 +35,7 @@ Route::post('/register', [RegisterController::class, 'store'])->middleware('thro
 // (mcp.token middleware), not with the browser session; CSRF-exempt because
 // MCP clients cannot send a CSRF token (see bootstrap/app.php).
 Route::post('/mcp', [McpController::class, 'handle'])
-    ->middleware(['mcp.token', 'throttle:mcp'])
+    ->middleware(['throttle:mcp', 'mcp.token'])
     ->name('mcp');
 
 // Profile routes (protected by auth middleware)

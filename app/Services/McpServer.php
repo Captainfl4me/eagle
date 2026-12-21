@@ -29,6 +29,8 @@ class McpServer
 {
     public const PROTOCOL_VERSION = '2025-06-18';
 
+    private const MAX_AMOUNT = 9999999999999.99;
+
     /**
      * Tools that mutate data and therefore require a full-control token.
      */
@@ -64,17 +66,13 @@ class McpServer
     {
         $id = $payload['id'] ?? null;
         $method = $payload['method'] ?? null;
+        $notification = ! array_key_exists('id', $payload);
 
         if (! is_string($method)) {
             return $this->error($id, -32600, 'Invalid Request: "method" must be a string.');
         }
 
-        // Notifications (no id) are acknowledged but never answered.
-        if (str_starts_with($method, 'notifications/')) {
-            return null;
-        }
-
-        return match ($method) {
+        $response = match ($method) {
             'initialize' => $this->result($id, [
                 'protocolVersion' => self::PROTOCOL_VERSION,
                 'capabilities' => [
@@ -95,6 +93,8 @@ class McpServer
             'tools/call' => $this->toolsCall($id, $payload['params'] ?? null, $user, $scope),
             default => $this->error($id, -32601, "Method not found: {$method}"),
         };
+
+        return $notification ? null : $response;
     }
 
     /**
@@ -171,10 +171,19 @@ class McpServer
     // Read tools (available to read-only and full-control tokens)
     // ------------------------------------------------------------------
 
-    private function listBudgets(User $user): array
+    private function currentEnvelopeMonth(Budget $budget): Carbon
     {
+        $latest = $budget->months()->max('month');
+        $latestMonth = $latest !== null
+            ? Carbon::parse($latest)->startOfMonth()
+            : $budget->start_month->copy()->startOfMonth();
         $now = Carbon::now()->startOfMonth();
 
+        return $latestMonth->gt($now) ? $latestMonth : $now;
+    }
+
+    private function listBudgets(User $user): array
+    {
         $budgets = Budget::where('user_id', $user->id)
             ->orderBy('created_at', 'desc')
             ->get()
@@ -183,7 +192,7 @@ class McpServer
                 'name' => $budget->name,
                 'start_month' => $budget->start_month->format('Y-m'),
                 'start_amount' => (float) $budget->start_amount,
-                'envelope' => $this->calculator->tailTotal($budget, $now),
+                'envelope' => $this->calculator->tailTotal($budget, $this->currentEnvelopeMonth($budget)),
                 'net_borrowed' => $this->calculator->netBorrowed($budget),
             ])
             ->values()
@@ -195,7 +204,6 @@ class McpServer
     private function getBudget(User $user, array $args): array
     {
         $budget = $this->ownBudget($user, $args, 'budget_id');
-        $now = Carbon::now()->startOfMonth();
 
         $realizedByMonth = $this->calculator->realizedByMonth($budget);
         $months = $budget->months()->orderBy('month', 'asc')->get()
@@ -221,7 +229,7 @@ class McpServer
             'name' => $budget->name,
             'start_month' => $budget->start_month->format('Y-m'),
             'start_amount' => (float) $budget->start_amount,
-            'envelope' => $this->calculator->tailTotal($budget, $now),
+            'envelope' => $this->calculator->tailTotal($budget, $this->currentEnvelopeMonth($budget)),
             'net_borrowed' => $this->calculator->netBorrowed($budget),
             'negative_months' => $this->calculator->negativeMonths($budget)
                 ->map(fn (Carbon $m) => $m->format('Y-m'))->values()->all(),
@@ -748,11 +756,20 @@ class McpServer
         if (! is_numeric($value)) {
             throw new McpToolException("Argument '{$key}' must be a number.");
         }
-        if ((float) $value < $min) {
+
+        $amount = (float) $value;
+        if (! is_finite($amount)) {
+            throw new McpToolException("Argument '{$key}' must be a finite number.");
+        }
+        if ($amount < $min) {
             throw new McpToolException("Argument '{$key}' must be at least {$min}.");
         }
+        if ($amount > self::MAX_AMOUNT) {
+            $max = number_format(self::MAX_AMOUNT, 2, '.', '');
+            throw new McpToolException("Argument '{$key}' must be at most {$max}.");
+        }
 
-        return (float) $value;
+        return $amount;
     }
 
     /**

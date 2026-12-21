@@ -37,8 +37,9 @@ class SecurityHeadersTest extends TestCase
         // allows 'unsafe-inline' (the Vite dev origin is added outside prod).
         $this->assertStringContainsString("script-src 'self'", $csp);
         $this->assertStringNotContainsString("script-src 'self' 'unsafe-inline'", $csp);
-        // Fonts are loaded from Bunny Fonts via a <link> tag in the layout.
-        $this->assertStringContainsString('https://fonts.bunny.net', $csp);
+        $this->assertStringContainsString("font-src 'self'", $csp);
+        $this->assertStringNotContainsString('https://fonts.bunny.net', $csp);
+        $this->assertStringNotContainsString("style-src 'self' 'unsafe-inline'", $csp);
     }
 
     public function test_headers_are_applied_to_redirect_responses(): void

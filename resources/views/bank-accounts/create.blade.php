@@ -1,126 +1,105 @@
-<!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
-    <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>{{ config('app.name', 'Laravel') }} - Add Bank Account</title>
-        <link rel="preconnect" href="https://fonts.bunny.net">
-        <link href="https://fonts.bunny.net/css?family=instrument-sans:400,500,600" rel="stylesheet" />
-        @vite(['resources/css/app.css', 'resources/js/app.js'])
-        <link rel="stylesheet" href="{{ asset('css/ui.css') }}">
-    </head>
-    <body class="bg-background text-text flex min-h-screen flex-col">
-    @include('partials.header')
-        <div class="w-full max-w-md mx-auto px-4 py-8 space-y-8">
-            <div class="flex justify-between items-start">
-                <a href="{{ route('profile') }}" class="text-sm text-muted hover:text-text">← Profile</a>
-                <h1 class="text-2xl font-bold text-center flex-1 text-center">Add Bank Account</h1>
+@extends('layouts.app')
+
+@section('title', 'Add bank account')
+
+@section('content')
+    <div class="mx-auto max-w-2xl">
+        <a href="{{ route('profile') }}" class="link text-sm">← Profile</a>
+        <div class="page-header mt-4">
+            <div>
+                <h1 class="page-title">Add Bank Account</h1>
+                <p class="help">Connect a bank through <a href="https://woob.dev" class="link">woob</a>. Credentials are stored encrypted and only used to sync this account.</p>
             </div>
+        </div>
 
-            <p class="text-sm text-muted text-center">Connect a bank through <a href="https://woob.dev" class="text-primary hover:underline">woob</a> (open-source bank scraping). Credentials are stored encrypted and only used to sync this account.</p>
+        <form method="POST" action="{{ route('bank-accounts.store') }}" class="card space-y-6" id="bank-account-form">
+            @csrf
+            <input type="hidden" name="account_selection" id="account-selection" value="{{ old('account_selection') }}">
 
-            @if ($errors->any())
-                <div class="p-3 text-sm bg-surface-alt text-text rounded border border-line">
-                    <ul class="space-y-1 list-disc list-inside">
-                        @foreach ($errors->all() as $error)
-                            <li>{{ $error }}</li>
-                        @endforeach
-                    </ul>
-                </div>
-            @endif
-
-            <form method="POST" action="{{ route('bank-accounts.store') }}" class="space-y-4" id="bank-account-form">
-                @csrf
-
-                {{--
-                    The accounts take their labels from the woob accounts picked
-                    below (JSON selection maintained by js/bank-accounts.js);
-                    renamable later on the bank accounts page. Accounts without a
-                    woob label are named after their id.
-                --}}
-                <input type="hidden" name="account_selection" id="account-selection" value="{{ old('account_selection') }}" />
-
+            <section aria-labelledby="bank-connection-title" class="space-y-5">
+                <h2 id="bank-connection-title" class="text-lg font-semibold">1. Connect to your bank</h2>
                 <div>
-                    <div class="flex items-center justify-between mb-2">
-                        <label for="backend" class="block text-sm font-medium">woob backend (module)</label>
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <label for="backend" class="label">woob backend (module)</label>
                         @if (!empty($modules))
-                            <button type="button" id="backend-manual-toggle" class="text-xs text-primary hover:underline clickable">enter manually</button>
+                            <button type="button" id="backend-manual-toggle" class="link text-sm">enter manually</button>
                         @endif
                     </div>
                     <div id="backend-field">
                         @if (!empty($modules))
-                            <select name="backend" id="backend" required
-                                    class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">
+                            <select name="backend" id="backend" required class="input">
                                 <option value="" disabled @selected(old('backend') === null)>Select your bank's module…</option>
                                 @foreach ($modules as $module)
                                     <option value="{{ $module['name'] }}" @selected(old('backend') === $module['name'])>{{ $module['name'] }}@if ($module['description']) — {{ $module['description'] }}@endif</option>
                                 @endforeach
                             </select>
                         @else
-                            <input type="text" name="backend" id="backend" value="{{ old('backend') }}" placeholder="e.g., cragr" required
-                                   class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent" />
+                            <input type="text" name="backend" id="backend" value="{{ old('backend') }}" placeholder="e.g., cragr" required class="input">
                         @endif
                     </div>
-                    <p class="mt-1 text-xs text-muted">
+                    <p class="help">
                         @if (!empty($modules))
-                            The woob modules installed on this server — pick your bank's one.
+                            Choose from the woob modules installed on this server.
                         @else
-                            Could not list the installed woob modules (is woob installed on the server?) — type the module name manually, e.g. cragr.
+                            The installed woob modules could not be listed. Type the module name manually, e.g. cragr.
                         @endif
                     </p>
                 </div>
-
-                <div>
-                    <label for="login" class="block text-sm font-medium mb-2">Login</label>
-                    <input type="text" name="login" id="login" value="{{ old('login') }}" autocomplete="off"
-                           class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent" />
+                <div class="grid gap-4 sm:grid-cols-2">
+                    <div>
+                        <label for="login" class="label">Login</label>
+                        <input type="text" name="login" id="login" value="{{ old('login') }}" autocomplete="off" class="input">
+                    </div>
+                    <div>
+                        <label for="password" class="label">Password</label>
+                        <input type="password" name="password" id="password" autocomplete="new-password" class="input">
+                    </div>
                 </div>
-
+                <p class="help">Leave login and password empty to use the server's own woob configuration.</p>
                 <div>
-                    <label for="password" class="block text-sm font-medium mb-2">Password</label>
-                    <input type="password" name="password" id="password" autocomplete="new-password"
-                           class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent" />
-                    <p class="mt-1 text-xs text-muted">Leave login/password empty to use the server's own woob config instead.</p>
+                    <label for="sync_since" class="label">Import transactions since (optional)</label>
+                    <input type="date" name="sync_since" id="sync_since" value="{{ old('sync_since') }}" class="input">
+                    <p class="help">Leave empty to import the whole available history. Older operations are ignored on every sync.</p>
                 </div>
-
-                <div>
-                    <label for="sync_since" class="block text-sm font-medium mb-2">Import transactions since (optional)</label>
-                    <input type="date" name="sync_since" id="sync_since" value="{{ old('sync_since') }}"
-                           class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent" />
-                    <p class="mt-1 text-xs text-muted">Leave empty to import the whole available history — operations older than this date are ignored on every sync.</p>
-                </div>
-
                 <details id="advanced-options">
-                    <summary class="text-sm text-primary hover:underline select-none clickable">Advanced — extra module options</summary>
+                    <summary class="link disclosure-summary text-sm">Advanced — extra module options</summary>
                     <div class="mt-2">
-                        <label for="extra_options" class="block text-sm font-medium mb-2">Extra module options (optional)</label>
-                        <textarea name="extra_options" id="extra_options" rows="2" placeholder="key=value per line"
-                                  class="w-full px-4 py-2 rounded-lg border border-line bg-surface text-text focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent">{{ old('extra_options') }}</textarea>
-                        <p class="mt-1 text-xs text-muted">For modules needing more than login/password (e.g. <code>website=...</code>).</p>
+                        <label for="extra_options" class="label">Extra module options (optional)</label>
+                        <textarea name="extra_options" id="extra_options" rows="3" placeholder="key=value per line" class="input">{{ old('extra_options') }}</textarea>
+                        <p class="help">For modules needing more than login/password, e.g. <code>website=...</code>.</p>
                     </div>
                 </details>
+            </section>
 
-                <div>
-                    <div class="flex items-end justify-between">
-                        <label class="block text-sm font-medium mb-2">Accounts to import</label>
-                        <button type="button" id="check-connection"
-                            data-url="{{ route('bank-accounts.accounts') }}"
-                            data-csrf="{{ csrf_token() }}"
-                            class="px-3 py-1 rounded-lg border border-line bg-surface hover:bg-surface-alt text-sm clickable">Check connection</button>
+            <section aria-labelledby="account-selection-title" class="border-t border-line pt-6">
+                <div class="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                        <h2 id="account-selection-title" class="text-lg font-semibold">2. Choose accounts to import</h2>
+                        <p class="help">Verify the connection to load your accounts.</p>
                     </div>
-
-                    <div id="accounts-area" data-manual-label="{{ old('account_id') }}">
-                        <p class="text-xs text-muted">Click <strong>Check connection</strong> to verify the credentials and load your accounts as cards — tick the one(s) to import, or <button type="button" id="account-id-manual" class="text-primary hover:underline clickable">enter an id manually</button>.</p>
-                    </div>
-                    <p class="mt-1 text-xs text-muted" id="check-connection-hint"></p>
+                    <button type="button" id="check-connection" data-url="{{ route('bank-accounts.accounts') }}" data-csrf="{{ csrf_token() }}" class="btn-secondary">Check connection</button>
                 </div>
+                <div id="accounts-area" data-manual-label="{{ old('account_id') }}" class="mt-4">
+                    <p class="text-sm text-muted">Click <strong>Check connection</strong> to verify the credentials and load your accounts as cards, or <button type="button" id="account-id-manual" class="link">enter an id manually</button>.</p>
+                </div>
+                <p class="help" id="check-connection-hint" role="status" aria-live="polite"></p>
+            </section>
 
-                <p class="text-xs text-muted">Imported transactions arrive <strong>uncategorized</strong> — you categorize them into one of your budgets on the Transactions page.</p>
+            <div class="border-t border-line pt-5">
+                <p class="help">Imported transactions arrive <strong>uncategorized</strong>. You can categorize them into a budget on the Transactions page.</p>
+                <div class="mt-5 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+                    <a href="{{ route('profile') }}" class="btn-secondary">Cancel</a>
+                    <button type="submit" class="btn-primary">Add bank account</button>
+                </div>
+            </div>
+        </form>
+    </div>
+@endsection
 
-                <button type="submit" class="w-full bg-primary text-white py-2 px-4 rounded-lg hover:bg-secondary transition-colors clickable">Add bank account</button>
-            </form>
-        </div>
+@push('head')
+    <link rel="stylesheet" href="{{ asset('css/ui.css') }}">
+@endpush
 
-        <script src="{{ asset('js/bank-accounts.js') }}" defer></script>
-    </body>
-</html>
+@push('scripts')
+    <script src="{{ asset('js/bank-accounts.js') }}" defer></script>
+@endpush

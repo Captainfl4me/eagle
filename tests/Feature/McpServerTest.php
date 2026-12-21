@@ -694,6 +694,7 @@ class McpServerTest extends TestCase
         $this->assertFalse($sync['isError']);
         $this->assertTrue($sync['payload']['queued']);
         $this->assertSame('queued', $sync['payload']['bank_account']['sync_status']);
+        $this->assertNotNull($account->fresh()->sync_claimed_at);
         Queue::assertPushed(SyncBankAccount::class, fn (SyncBankAccount $job) => $job->accountId === $account->id);
 
         $duplicate = $this->callTool($this->fullToken, 'sync_bank_account', [

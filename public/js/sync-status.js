@@ -20,6 +20,9 @@ document.addEventListener('DOMContentLoaded', () => {
         .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 
     function renderStatus(account) {
+        if (account.claim_stale) {
+            return '<span class="sync-chip sync-chip-failed">previous sync was interrupted · sync again</span>';
+        }
         if (account.status === 'queued') {
             return '<span class="sync-chip">queued…</span>';
         }
@@ -45,16 +48,17 @@ document.addEventListener('DOMContentLoaded', () => {
             const res = await fetch(statusUrl, { headers: { Accept: 'application/json' } });
             const data = await res.json();
             for (const account of data.accounts || []) {
+                const active = !account.claim_stale && (account.status === 'queued' || account.status === 'running');
                 const container = list.querySelector('[data-sync-for="' + account.id + '"]');
                 if (container) {
                     container.innerHTML = renderStatus(account);
-                    container.toggleAttribute('data-active', account.status === 'queued' || account.status === 'running');
+                    container.toggleAttribute('data-active', active);
                 }
                 const button = document.querySelector('[data-sync-button="' + account.id + '"]');
                 if (button) {
-                    button.disabled = account.status === 'queued' || account.status === 'running';
+                    button.disabled = active;
                 }
-                if (account.status === 'queued' || account.status === 'running') {
+                if (active) {
                     anyActive = true;
                 }
             }

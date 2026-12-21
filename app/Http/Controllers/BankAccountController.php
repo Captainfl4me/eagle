@@ -28,6 +28,7 @@ class BankAccountController extends Controller
                     'status' => $account->sync_status,
                     'result' => $account->sync_result,
                     'synced_at' => $account->last_synced_at?->format('M j, Y H:i'),
+                    'claim_stale' => $account->syncClaimIsStale(),
                 ];
             }),
         ]);
@@ -179,20 +180,9 @@ class BankAccountController extends Controller
     {
         $account = BankAccount::where('user_id', Auth::id())->findOrFail($id);
 
-        // Server-side guard: the button is disabled client-side only while the
-        // page polls, so a double click or two tabs could queue two jobs for
-        // the same account (duplicate woob calls, and a firstOrCreate race on
-        // the unique index would fail the job although the import succeeded).
-        // The claim is atomic (conditional update) so overlapping requests
-        // cannot both pass a read-then-write check. sync_status is nullable
-        // and NULL for never-synced accounts, which must count as claimable.
-        $claimed = BankAccount::where('id', $account->id)
-            ->where(fn ($q) => $q
-                ->whereNotIn('sync_status', ['queued', 'running'])
-                ->orWhereNull('sync_status'))
-            ->update(['sync_status' => 'queued', 'sync_result' => null]);
-
-        if ($claimed === 0) {
+        // Share the same atomic claim with bank:sync so a double click, two
+        // tabs, or a CLI/cron run cannot overlap another attempt on this account.
+        if (! BankAccount::claimSync($account->id)) {
             return redirect()->route('profile')
                 ->with('status', "A sync is already in progress for this bank account ({$account->name}).");
         }

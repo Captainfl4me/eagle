@@ -128,7 +128,8 @@ class TransactionTest extends TestCase
         $content = $response->getContent();
         $this->assertStringContainsString('data-modal-open="add-transaction-modal"', $content);
         $this->assertStringContainsString('id="add-transaction-modal"', $content);
-        $this->assertStringContainsString('data-modal hidden', $content);
+        $this->assertStringContainsString('aria-labelledby="add-transaction-title"', $content);
+        $this->assertDoesNotMatchRegularExpression('/<dialog[^>]*data-modal\s+open/', $content);
         $this->assertStringContainsString('js/modal.js', $content);
     }
 
@@ -149,7 +150,7 @@ class TransactionTest extends TestCase
 
         // The modal renders open, with the validation errors inside it.
         $content = $response->getContent();
-        $this->assertStringNotContainsString('data-modal hidden', $content);
+        $this->assertMatchesRegularExpression('/<dialog[^>]*data-modal\s+open/', $content);
         $this->assertStringContainsString('must be a date before', $content);
     }
 
@@ -163,7 +164,7 @@ class TransactionTest extends TestCase
 
         $response = $this->get(route('transactions.index', ['month' => '2024-01']));
         $response->assertStatus(200);
-        $this->assertStringContainsString('data-modal hidden', $response->getContent());
+        $this->assertDoesNotMatchRegularExpression('/<dialog[^>]*data-modal\s+open/', $response->getContent());
     }
 
     public function test_update_and_destroy_preserve_the_uncategorized_filter()

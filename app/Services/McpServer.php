@@ -597,13 +597,7 @@ class McpServer
             throw new McpToolException('Too many bank sync attempts. Please retry later.');
         }
 
-        $claimed = BankAccount::where('id', $account->id)
-            ->where(fn ($q) => $q
-                ->whereNotIn('sync_status', ['queued', 'running'])
-                ->orWhereNull('sync_status'))
-            ->update(['sync_status' => 'queued', 'sync_result' => null]);
-
-        if ($claimed === 0) {
+        if (! BankAccount::claimSync($account->id)) {
             throw new McpToolException("A sync is already in progress for this bank account ({$account->name}).");
         }
 

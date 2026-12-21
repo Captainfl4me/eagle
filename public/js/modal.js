@@ -1,27 +1,19 @@
-/*
- * CSP-safe modal toggling: inline event handlers are blocked by the app's
- * Content-Security-Policy (script-src 'self'), like confirm.js.
- *
- * Usage:
- *   <button data-modal-open="modal-id">       opens the modal
- *   <div id="modal-id" data-modal [hidden]>   the modal overlay; the optional
- *                                             hidden attribute starts it closed
- *   <button data-modal-close>                 closes the enclosing modal
- *
- * The overlay also closes on a backdrop click (a click on the overlay itself,
- * not its panel) and on the Escape key.
- */
+let activeOpener = null;
 
-function openModal(modal) {
-    modal.hidden = false;
-    const focusable = modal.querySelector('select, input:not([type="hidden"]), textarea, button');
-    if (focusable) {
-        focusable.focus();
+function openModal(modal, opener = null) {
+    activeOpener = opener;
+    if (modal.open) {
+        modal.close();
     }
+    modal.showModal();
+    const initialFocus = modal.querySelector('[data-initial-focus]') || modal.querySelector('input:not([type="hidden"]), select, textarea, button');
+    initialFocus?.focus();
 }
 
 function closeModal(modal) {
-    modal.hidden = true;
+    if (modal.open) {
+        modal.close();
+    }
 }
 
 document.addEventListener('click', (event) => {
@@ -29,33 +21,34 @@ document.addEventListener('click', (event) => {
     if (opener) {
         const modal = document.getElementById(opener.dataset.modalOpen);
         if (modal) {
-            openModal(modal);
+            openModal(modal, opener);
         }
         return;
     }
 
     const closer = event.target.closest('[data-modal-close]');
     if (closer) {
-        const modal = closer.closest('[data-modal]');
-        if (modal) {
-            closeModal(modal);
-        }
+        closeModal(closer.closest('[data-modal]'));
         return;
     }
 
-    // Backdrop click: only close when the overlay itself was the click target.
     const modal = event.target.closest('[data-modal]');
     if (modal && event.target === modal) {
-        closeModal(modal);
+        const rect = modal.getBoundingClientRect();
+        const outside = event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom;
+        if (outside) {
+            closeModal(modal);
+        }
     }
 });
 
-document.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape') {
-        return;
+document.addEventListener('close', (event) => {
+    if (event.target.matches('[data-modal]') && activeOpener) {
+        activeOpener.focus();
+        activeOpener = null;
     }
+}, true);
 
-    for (const modal of document.querySelectorAll('[data-modal]:not([hidden])')) {
-        closeModal(modal);
-    }
+document.addEventListener('DOMContentLoaded', () => {
+    document.querySelectorAll('[data-modal][open]').forEach((modal) => openModal(modal));
 });

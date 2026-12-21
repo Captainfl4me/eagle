@@ -12,6 +12,30 @@ Eagle is a Laravel 13 personal budget management web app. Users register, log in
 - **Transactions**: monthly transaction list at `/transactions` with read-first rows, disclosed editing, filters, and manual add/edit/delete. Categorized transactions drive realized amounts.
 - **Bank sync (optional)**: bank accounts are managed on the profile page (backend picked from a dropdown of the woob modules installed on the host, several accounts can be added at once, optional "import transactions since" date) and synced via [woob](https://woob.dev) (`boobank`) through a background job with a live checked/new counter and adaptive early stopping — imported transactions are deduplicated and arrive uncategorized, ready to be categorized on `/transactions`. Requires woob installed on the host (`pip install woob` / `apt install weboob`, no credentials needed there) and a running queue worker (`composer dev` includes `queue:listen`); configure with `WOOB_BINARY`, `WOOB_TIMEOUT`, `WOOB_MAX_OPERATIONS`, and `WOOB_KNOWN_STREAK` (0 disables early stopping). Early stopping assumes newest-first history; set the streak to 0 for a catch-up sync after late-posted operations. The operation cap uses one extra fetched operation to detect truncation: if history continues, the sync is marked incomplete rather than done, and retrying with a raised `WOOB_MAX_OPERATIONS` disables early stopping so the older tail is reached. Web and CLI syncs share an atomic per-account claim; each attempt is marked as failed while running and cleared only on confirmed completion, so the next sync after an interruption runs without early stopping. The queue retry delay defaults to 360s (above the 300s job timeout) and fails an abandoned job, releasing its claim. Other abandoned web/CLI claims expire after `WOOB_CLAIM_TTL` (default 420s), and the profile then offers an enabled retry instead of waiting forever. Credentials entered in the UI are stored encrypted and used only inside an isolated per-sync woob workdir. Also syncable from cron: `php artisan bank:sync`.
 - **UI**: shared Blade layouts styled with Tailwind CSS 4, responsive navigation, accessible forms and native dialogs, visible validation feedback, WCAG AA color tokens, and self-hosted Instrument Sans. Money formatting is centralized in `app/Support/Money.php` and configured with `APP_LOCALE` / `APP_CURRENCY`.
+- **MCP server**: a built-in [Model Context Protocol](https://modelcontextprotocol.io) server at `POST /mcp` lets each user connect an AI agent to their account with a personal token (see below).
+
+## Connecting an agent (MCP)
+
+Eagle ships a built-in MCP server so an AI agent can read (and, with permission, edit) your budgets on your behalf.
+
+1. On the **Profile** page, create an MCP token with a permission:
+   - **Read-only**: the agent can list budgets, computed realized amounts, transactions, reallocations, bank account status and category rules.
+   - **Full control**: the agent can also manage budgets, transactions, reallocations and category rules, apply rules to existing transactions, and sync, rename or delete existing bank accounts. Bank credentials are never accepted or returned, and bank accounts cannot be created through MCP.
+2. Copy the token shown once at creation (it is stored hashed and never displayed again). You can change a token's permission or revoke it at any time on the same page.
+3. Point your agent at the endpoint with the token as a bearer token:
+
+```json
+{
+  "mcpServers": {
+    "eagle": {
+      "url": "https://your-eagle-host/mcp",
+      "headers": { "Authorization": "Bearer eagle_..." }
+    }
+  }
+}
+```
+
+The endpoint speaks stateless JSON-RPC 2.0 (Streamable HTTP transport, `application/json` responses) and is limited to 60 requests/min per token and IP, with a hard cap of 120 requests/min per IP. Read tools are `list_budgets`, `get_budget`, `list_transactions`, `list_reallocations`, `list_bank_accounts` and `list_category_rules`. Full-control tools are `create_budget`, `update_budget_month`, `create_transaction`, `update_transaction`, `delete_transaction`, `create_reallocation`, `delete_budget`, `create_category_rule`, `update_category_rule`, `delete_category_rule`, `apply_category_rules`, `sync_bank_account`, `rename_bank_account` and `delete_bank_account`. Transaction listing supports month, budget and uncategorized filters; realized amounts are computed from categorized debits and credits rather than set directly. All tools are scoped to the token owner's data, and bank sync tools are limited to 10 attempts per minute per user and IP.
 
 ## Getting Started
 

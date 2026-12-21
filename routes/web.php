@@ -5,6 +5,8 @@ use App\Http\Controllers\BudgetController;
 use App\Http\Controllers\CategoryRuleController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\LoginController;
+use App\Http\Controllers\McpController;
+use App\Http\Controllers\McpTokenController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReallocationController;
 use App\Http\Controllers\RegisterController;
@@ -29,11 +31,23 @@ Route::post('/login', [LoginController::class, 'store'])->middleware('throttle:l
 Route::get('/register', [RegisterController::class, 'create'])->name('register');
 Route::post('/register', [RegisterController::class, 'store'])->middleware('throttle:register');
 
+// Built-in MCP server endpoint. Authenticates with a per-user bearer token
+// (mcp.token middleware), not with the browser session; CSRF-exempt because
+// MCP clients cannot send a CSRF token (see bootstrap/app.php).
+Route::post('/mcp', [McpController::class, 'handle'])
+    ->middleware(['throttle:mcp', 'mcp.token'])
+    ->name('mcp');
+
 // Profile routes (protected by auth middleware)
 Route::middleware(['auth'])->group(function () {
     Route::get('/profile', [ProfileController::class, 'show'])->name('profile');
     Route::post('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password');
     Route::post('/logout', [ProfileController::class, 'logout'])->name('logout');
+
+    // MCP token management (connect an AI agent to the account)
+    Route::post('/profile/mcp-tokens', [McpTokenController::class, 'store'])->name('mcp.tokens.store');
+    Route::patch('/profile/mcp-tokens/{id}', [McpTokenController::class, 'update'])->name('mcp.tokens.update');
+    Route::delete('/profile/mcp-tokens/{id}', [McpTokenController::class, 'destroy'])->name('mcp.tokens.destroy');
 
     // Budget routes (protected by auth)
     Route::get('/budgets/create', [BudgetController::class, 'create'])->name('budgets.create');

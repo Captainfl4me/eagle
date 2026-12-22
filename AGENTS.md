@@ -6,6 +6,9 @@ Backend: PHP/Laravel + SQLite/MySQL/PostgreSQL. Frontend: Blade templates + Tail
 Testing: PHPUnit (no Pest). No CI, no pre-commit hooks.
 
 - Feature specification (implemented vs planned): see `SPECS.md`.
+- Detailed feature docs (data model, calculations): see `docs/FEATURES.md`.
+- MCP tool reference: see `docs/MCP.md`.
+- HTTP routes reference: see `docs/API.md`.
 
 ## Developer Commands
 ```bash
@@ -51,4 +54,4 @@ npm run test:browser # Playwright + axe (uses /tmp/eagle-browser.sqlite and 127.
 - DB: SQLite by default (`database/database.sqlite`, git-ignored). MySQL/PostgreSQL possible per `SPECS.md`.
 - `.gitignore` ignores `database/*.sqlite`, `_ide_helper.php`, `.phpunit.result.cache`, and `/public/build`.
 - Conventional commits (`feat`/`fix`/`chore`/`docs`/`color`/`package`); single `main` branch; GitHub remote via SSH.
-- README is partly aspirational (e.g. it references `app/Http/Middleware/`, which does not exist). Prefer executable code/config over the README.
+- A CI workflow exists at `.github/workflows/docker-image.yml` (builds & pushes the Docker image to GHCR on push to `main` and `v*` tags). No test CI, no pre-commit hooks.

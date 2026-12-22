@@ -1,0 +1,395 @@
+# Features — Detailed Documentation
+
+This document describes each feature of Eagle in depth: the data model, the calculation formulas, and the business rules. For the HTTP endpoints, see [API.md](API.md). For the MCP tools, see [MCP.md](MCP.md).
+
+---
+
+## 1. Authentication & Users
+
+### Data model
+
+The `users` table identifies users by **`username`** (unique string, max 255), NOT `email` or `name` (Laravel default). There is no email field.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | PK | |
+| `username` | string(255) | **Unique.** The login identifier |
+| `password` | string | Hashed (bcrypt, `BCRYPT_ROUNDS=12` in dev, 4 in tests) |
+| `remember_token` | string nullable | |
+| `created_at`, `updated_at` | timestamp | |
+
+### Registration
+
+- Validates `username` (required, max:255, unique:users) + `password` (min:8, confirmed).
+- Rate-limited: **10 attempts/min per IP** (`register` limiter).
+- On success, redirects to login with a flash message. The user is NOT auto-logged-in.
+
+### Login
+
+- Uses `Auth::attempt(['username', 'password'])` — session-based.
+- Rate-limited: **5 attempts/min per username+IP** (`login` limiter). Keyed on the submitted username + client IP so an attacker cannot lock out other accounts by spraying passwords.
+- On success, the session is regenerated and the user is redirected to the intended page (default `/`).
+
+### Password change
+
+- Requires the current password (verified with `Hash::check`).
+- New password: min 8 chars + confirmation.
+- On change, `Auth::logoutOtherDevices()` is called. The `AuthenticateSession` middleware (registered in `bootstrap/app.php`) re-validates the session's recorded password hash on every request — sessions opened before the change are immediately signed out.
+
+### Logout
+
+- Invalidates the session and regenerates the CSRF token.
+
+---
+
+## 2. Budgets
+
+### Data model
+
+`budgets` table:
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | PK | |
+| `user_id` | FK → users.id | Owner (cascade delete) |
+| `name` | string(255) | |
+| `start_month` | date | First month of the budget (stored as `Y-m-01`) |
+| `start_amount` | decimal(15,2) | Initial envelope balance (≥ 0) |
+| `created_at`, `updated_at` | timestamp | |
+
+`budget_months` table:
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | PK | |
+| `budget_id` | FK → budgets.id | Cascade delete |
+| `month` | date | The month (stored as `Y-m-01`, no day component) |
+| `budgeted_amount` | decimal(15,2) | Target amount for the month (≥ 0) |
+| `created_at`, `updated_at` | timestamp | |
+
+**Note:** `realized_amount` was originally a stored column on `budget_months` but was **dropped** (migration `2026_12_18_000002`). Realized amounts are now computed on the fly from transactions — see §5.
+
+### Business rules
+
+- A budget is owned by exactly one user (`User hasMany Budget` / `Budget belongsTo User`).
+- Months are keyed by `month` (a date with no time component). The starting month is the first month with a budgeted amount.
+- **Contiguity rule**: when creating a month after the start month, the previous month must already exist. You cannot skip months.
+- **Range updates**: a single request can update at most **120 months** (`MAX_RANGE_MONTHS` in `BudgetController`). The range cannot start before the budget's start month.
+- **Pre-fill**: when the displayed month has no stored record, the form pre-fills the budgeted amount with the most recent previous month's value (always editable); with no previous month it pre-fills 0; a stored value for the month takes precedence.
+- Deleting a budget cascades to its months, transactions, and reallocations (via foreign keys).
+
+---
+
+## 3. The Envelope Model (core calculation)
+
+All money metrics are computed on the fly in `app/Services/BudgetCalculator.php`. **Nothing is stored** — no running totals, no balances. This avoids desynchronization between stored data and computed metrics.
+
+### 3.1 Realized amount (per month)
+
+Realized amounts are computed from the transactions categorized into the budget:
+
+```
+realized(month) = Σ(debits) − Σ(credits)
+```
+
+- **Debits** (`is_credit = false`) count **positively** (money spent).
+- **Credits** (`is_credit = true`, refunds/income) count **negatively** (money coming back).
+- Months without transactions have a realized amount of `0`.
+
+Implemented in `BudgetCalculator::realizedByMonth()` — returns a map `Y-m => float`.
+
+### 3.2 Envelope at month M (cumulative running total)
+
+```
+S(M) = start_amount
+     + Σ(months m ≤ M: budgeted(m) − realized(m))
+     + Σ(reallocations r ≤ M where recipient=B: +r.amount)
+     − Σ(reallocations r ≤ M where source=B:      +r.amount)
+```
+
+Implemented in `BudgetCalculator::tailTotal($budget, $month)`.
+
+Because the computation is cumulative, editing any month — including pre-start months — changes the running total of every subsequent month.
+
+**Worked example**:
+
+Budget `B`: `start_amount = 1000`.
+
+| Month | budgeted | realized | S(M) without reallocation |
+|-------|----------|----------|---------------------------|
+| Jan   | 300      | 200      | 1000 + (300−200) = **1100** |
+| Feb   | 400      | 500      | 1100 + (400−500) = **1000** |
+
+At Feb, `B` reallocates **200** from budget `A` into `B`:
+
+- `B` from Feb onward: Feb `S = 1000 + 200 = 1200` (and every later month is +200).
+- `A` from Feb onward: each later month is −200.
+
+### 3.3 Envelope-positivity alert
+
+For every budget, `S(M)` is evaluated month by month (`BudgetCalculator::negativeMonths()`). **If `S(M) < 0` for any month, the envelope went negative.**
+
+- An alert banner is displayed on the dashboard and on the budget details page listing the affected budget(s) and the negative months.
+- A dip below zero means a budget has not been properly represented (in real life budgets are always positive): it signals that a reallocation was performed but not yet reported by the user.
+- The conflict is resolved by adding a reallocation (which raises `S` for the recipient from that month onward). The alert clears once all months are non-negative again.
+
+### 3.4 Net borrowed (aggregate metric)
+
+Per budget `B`, across **all** reallocations (month-independent):
+
+```
+net_borrowed(B) = Σ(all: reallocation_out by B) − Σ(all: reallocation_in by B)
+```
+
+- **Positive** ⇒ net lender (you lent more than you borrowed).
+- **Negative** ⇒ net borrower (you borrowed more than you lent).
+
+This is a single figure shown on the budget details page and the dashboard. It is **independent** of the per-month envelope math — it describes the user's borrowing behaviour, not the envelope balance.
+
+Implemented in `BudgetCalculator::netBorrowed()`.
+
+---
+
+## 4. Reallocations (borrowing between budgets)
+
+### Data model
+
+`reallocations` table:
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | PK | |
+| `recipient_budget_id` | FK → budgets.id | Budget being funded |
+| `source_budget_id` | FK → budgets.id | Budget borrowed from |
+| `month` | date | The specific month (stored as `Y-m-01`) |
+| `amount` | decimal(15,2) | **> 0.** Never repaid |
+| `created_at`, `updated_at` | timestamp | |
+
+Unique constraint: `unique(recipient_budget_id, source_budget_id, month)`.
+
+### Business rules
+
+- **Month-specific & cumulative**: a reallocation applies to a single month and affects both budgets from that month onward (the running partial sum includes `reallocation_in − reallocation_out`).
+- **Unique**: one row per `(recipient, source, month)`; stacked rows are not allowed (rows are not summed). The store/update actions reject duplicates — both with a pre-check and by catching the `UniqueConstraintViolationException` (race-safe).
+- **Month is immutable** after creation. Correcting a wrong month means deleting the reallocation and recreating it. Only the amount can be edited.
+- **No self-reallocation**: `source_budget_id ≠ recipient_budget_id`.
+- **No source restriction**: any budget can be a source, even one with a negative net. The selector on the budget details page lists all other budgets sorted by current net descending (negatives/zero not hidden).
+- **Ownership**: source and recipient must both be owned by the authenticated user (sharing not yet implemented).
+- **Never repaid**: amounts are never repaid. The reallocation is a permanent move of money between envelopes.
+- Raw monthly data (`budgeted`/`realized`) is **never mutated** by a reallocation. Metrics are computed, so no desynchronization.
+
+### UI behaviour
+
+- The budget details page lists only the reallocations of the **month currently displayed**.
+- The per-budget reallocations list page (`/budgets/{budget}/reallocations`) shows all months.
+- When creating a reallocation from the budget details page, its month is always the month currently displayed on that page (no month input in the form; a hidden field submits it).
+
+---
+
+## 5. Transactions
+
+### Data model
+
+`transactions` table:
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | PK | |
+| `budget_id` | FK → budgets.id nullable | Category (null = uncategorized) |
+| `bank_account_id` | FK → bank_accounts.id nullable | Set for synced transactions |
+| `external_id` | string nullable | woob operation id (dedup key with bank_account_id) |
+| `date` | date | Transaction date (`Y-m-d`) |
+| `amount` | decimal(15,2) | Always **> 0** (absolute value) |
+| `is_credit` | boolean | `true` = credit/refund, `false` = debit (default) |
+| `description` | string(255) nullable | |
+| `created_at`, `updated_at` | timestamp | |
+
+Unique constraint: `unique(bank_account_id, external_id)` — prevents duplicate imports.
+
+### Business rules
+
+- A transaction is categorized against one of the user's existing budgets (the budget acts as the category). `budget_id` can be `null` (uncategorized).
+- `amount` is always stored as an **absolute positive value**; the `is_credit` flag carries the direction.
+- The **net amount** of a transaction is: `is_credit ? +amount : −amount`.
+- **Date is immutable** after creation (like reallocation months). Amount, description, budget, and `is_credit` can be edited.
+- A transaction's budget must belong to the authenticated user.
+- Deleting a budget cascades to its transactions. Deleting a bank account **keeps** its synced transactions (they become unlinked, `bank_account_id` stays but the account is gone — they remain visible as uncategorized).
+- Categorized transactions drive realized amounts and computed metrics; they never mutate stored budgeted amounts.
+
+### Monthly list page (`/transactions`)
+
+- Shows one month at a time (`?month=YYYY-MM`, defaults to current month), with previous/next month navigation.
+- Filters: `?filter=uncategorized` (only transactions without a budget), `?budget=ID` (only one budget — takes precedence over the uncategorized filter).
+- Shows the month **net total**: `Σ(credits) − Σ(debits)`.
+- Rows use read mode by default and disclose editing on demand (progressive disclosure).
+- Synced transactions carry a "synced" badge.
+
+---
+
+## 6. Category Rules (auto-categorization)
+
+### Data model
+
+`category_rules` table:
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | PK | |
+| `user_id` | FK → users.id | Owner |
+| `budget_id` | FK → budgets.id | Target budget (category) |
+| `pattern` | string(255) | Lowercased, trimmed |
+| `created_at`, `updated_at` | timestamp | |
+
+Unique constraint: `unique(user_id, pattern)`.
+
+### Matching logic
+
+Implemented in `app/Services/CategoryRuleService.php`:
+
+1. Rules are evaluated **in creation order** (lowest `id` first) — the first match wins.
+2. A rule matches when its `pattern` is **contained** (case-insensitive substring) in the transaction's `description`.
+3. Patterns are stored lowercased and trimmed (model mutator). Blank patterns are rejected (they would match every transaction).
+4. Rules pointing at a budget owned by someone else are **inert** (they never match) — defense in depth.
+
+### When rules apply
+
+- **At import time** (`BankSyncService::importOperation`): newly imported transactions matching a rule are filed under its budget instead of starting uncategorized.
+- **On demand** (`applyToUncategorized`): the "Apply rules" action on `/category-rules` (or the `apply_category_rules` MCP tool) applies rules to existing uncategorized **synced** transactions. Already-categorized transactions are never touched.
+
+---
+
+## 7. Bank Sync (woob)
+
+### Overview
+
+Bank sync is **fully optional** — manual transactions keep working with zero bank accounts. It shells out to the [woob](https://woob.dev) CLI (`boobank` or the unified `woob bank` 3.x CLI) to fetch account history and import operations as transactions.
+
+### Data model
+
+`bank_accounts` table:
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `id` | PK | |
+| `user_id` | FK → users.id | Owner |
+| `name` | string(255) | From the woob account label (renamable) |
+| `backend` | string | woob module name (e.g. `cragr`, `bnporc`) |
+| `account_id` | string | woob account id within the backend |
+| `credentials` | text | **Encrypted** (`encrypted:array` cast, AES-256-CBC via APP_KEY) |
+| `sync_since` | date nullable | Only import operations from this date on |
+| `sync_status` | string nullable | `queued`, `running`, `done`, `failed` |
+| `sync_result` | string nullable | Human-readable progress/result message |
+| `last_synced_at` | datetime nullable | Last successful sync |
+| `last_sync_failed` | boolean | Set `true` while a sync runs, cleared only on confirmed completion |
+| `sync_claimed_at` | datetime nullable | Lease timestamp for the sync claim |
+| `created_at`, `updated_at` | timestamp | |
+
+Unique constraint: `unique(user_id, backend, account_id)`.
+
+### Adding a bank account (UI flow)
+
+1. On the profile page, click "Add bank account" → `/bank-accounts/create`.
+2. Pick a **backend** from a dropdown of woob modules installed on the host (fetched via `WoobClient::listModules()`; manual text input fallback when woob is missing).
+3. Enter **credentials** (login, password, extra module options hidden behind an "Advanced" collapsible).
+4. Click **"Check connection"** → `POST /bank-accounts/accounts` calls `WoobClient::listAccounts()` and renders the bank's accounts as one card per account (label, id, balance).
+5. Tick **one or several accounts** to import in a single submit. Each takes its name from its woob label (defaulting to the account id).
+6. Optionally pick an **"Import transactions since"** date — operations older than it are ignored on every sync (empty = whole available history).
+
+Credentials are stored **encrypted** (`encrypted:array` cast) and never put on the woob command line. Each sync materializes them into a unique temporary woob backends file (0600, passed via `WOOB_BACKENDS`) in a 0700 workdir that is wiped afterwards — multi-user setups never share woob state. Rows without credentials fall back to the host's own woob config.
+
+### Sync flow
+
+1. **Claim**: `BankAccount::claimSync($id)` atomically sets `sync_status='queued'` and `sync_claimed_at=now()`. Only one sync per account can run at a time (web + CLI share this claim). A claim left behind by an interrupted process becomes reclaimable after `WOOB_CLAIM_TTL` (default 420s).
+2. **Dispatch**: `SyncBankAccount` job is queued (DB-backed queue). Only the account **id** is queued — serializing the model would put decrypted credentials into the jobs table payload.
+3. **Stream**: `BankSyncService::syncAccount()` calls `WoobClient::streamHistory()` which runs `boobank history <id>@<instance> --count <N> -f json_line` and consumes operations as they stream in (newest-first).
+4. **Import**: each operation is imported via `importOperation()`:
+   - Skip if no valid date or zero amount.
+   - Skip if older than `sync_since` (counts toward the early-stop streak).
+   - Dedup key: `(bank_account_id, external_id)` where `external_id` is the woob operation `id` (fallback: `sha256(date|amount|label)`).
+   - `firstOrCreate` + unique index catch = race-safe dedup. Re-syncing never duplicates.
+   - New transactions start **uncategorized** (`budget_id = null`) unless a category rule matches.
+   - `is_credit` is set from the sign of the woob amount (`rawAmount > 0`).
+5. **Progress**: the job updates `sync_result` with a live counter ("12 operations checked · 3 new"), at most once per second. The profile page polls `GET /bank-accounts/statuses` every 2s.
+6. **Completion**: on success, `last_synced_at` is set, `last_sync_failed` is cleared, and the claim is released. On failure, `sync_status='failed'`, the error message is stored (credentials redacted), and `last_sync_failed` stays `true`.
+
+### Early stopping & operation cap
+
+- **`WOOB_KNOWN_STREAK`** (default 10): stop after N consecutive known/old operations. New operations reset the streak; invalid operations also reset it. `0` disables early stopping. Assumes newest-first history.
+- **`WOOB_MAX_OPERATIONS`** (default 200): hard cap on operations checked per sync. One **extra** operation is fetched only to detect truncation — if history continues beyond the cap, the sync is marked **incomplete** rather than done. Raise the cap and retry.
+- **Retry after failure**: when `last_sync_failed` is `true`, early stopping is **disabled** on the next sync so the missing older tail is reached.
+
+### CLI sync
+
+```bash
+php artisan bank:sync                      # sync all accounts
+php artisan bank:sync --account=5          # sync one account
+php artisan bank:sync --user=2             # sync all accounts of one user
+```
+
+Uses the same atomic per-account claim as the web flow. Suitable for cron.
+
+### Configuration
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `WOOB_BINARY` | `boobank` | woob CLI binary (`boobank` or `woob`) |
+| `WOOB_APP` | *(auto)* | App subcommand override (auto-detected as `bank` when binary is `woob`) |
+| `WOOB_TIMEOUT` | `180` | Per-process timeout in seconds |
+| `WOOB_MAX_OPERATIONS` | `200` | Hard cap on operations per sync (0 = unlimited) |
+| `WOOB_KNOWN_STREAK` | `10` | Early-stop streak (0 = disabled) |
+| `WOOB_CLAIM_TTL` | `420` | Claim lease in seconds |
+| `WOOB_MAX_OUTPUT` | `5242880` | Max bytes of woob stdout/stderr kept |
+| `DB_QUEUE_RETRY_AFTER` | `360` | Queue retry delay (must exceed the 300s job timeout) |
+
+### Security
+
+- Credentials are **encrypted at rest** (AES-256-CBC via APP_KEY) and **never on the command line** (visible in `ps`).
+- Each sync uses an **isolated per-sync woob workdir** (0700) with a backends file (0600), wiped afterwards.
+- Credential values are **redacted** from all error messages before they reach logs/UI.
+- Sync endpoints are **rate-limited**: 10 attempts/min per user+IP (`bank-sync` limiter).
+- Woob module names and account ids are validated against a strict charset (`^[A-Za-z0-9_]+$` for modules, no leading `-` for ids) to prevent command injection.
+
+---
+
+## 8. Dashboard
+
+The dashboard (`/`) shows a summary for one explicitly selected month (`?month=YYYY-MM`, defaulting to the current month):
+
+- **Per budget**: running net (envelope at the selected month), budgeted amount, realized amount, net-borrowed metric.
+- **Envelope chart**: signed bar chart of each budget's envelope (Chart.js, loaded by dynamic import only on pages with charts). A data-table alternative is provided for accessibility.
+- **Cash-flow chart**: budgeted vs realized per budget for the selected month. Data-table alternative included.
+- **Envelope-positivity alerts**: a banner listing budgets whose running total dipped below zero for any month, with links to resolve the conflict via reallocation.
+- **Totals row**: sum of envelopes, budgeted, and realized across all budgets.
+- Previous/next month navigation.
+
+---
+
+## 9. MCP Server
+
+A built-in [Model Context Protocol](https://modelcontextprotocol.io) server at `POST /mcp` lets each user connect an AI agent to their account. See **[MCP.md](MCP.md)** for the full tool reference.
+
+Key facts:
+- Stateless JSON-RPC 2.0 over Streamable HTTP transport (`application/json` responses, notifications get 202).
+- Per-user bearer tokens (`Authorization: Bearer eagle_...`), stored hashed (SHA-256) in the `mcp_tokens` table.
+- Two scopes: **read-only** (6 read tools) and **full control** (14 additional write tools).
+- Rate-limited: 60 req/min per token+IP, hard cap 120 req/min per IP. Bank sync tools: 10 req/min per user+IP.
+- CSRF-exempt (MCP clients authenticate with the bearer token, not the browser session).
+- All tools are scoped to the token owner's data. Bank credentials are never accepted or returned.
+
+---
+
+## 10. UI & Accessibility
+
+- Shared Blade layouts in `resources/views/layouts/`; feedback and form errors in `resources/views/partials/`.
+- Tailwind CSS 4 with semantic theme tokens in `@theme` (`resources/css/app.css`): `--color-primary`, `--color-secondary`, `--color-alert`, etc. Light/dark color tokens, WCAG AA contrast.
+- Instrument Sans is self-hosted in `public/fonts/` with its OFL license.
+- Money and currency formatting is centralized in `app/Support/Money.php`; configured with `APP_LOCALE` / `APP_CURRENCY`. French locale uses `1 234,56 €` format; English uses `$1,234.56`.
+- Native accessible dialogs (`<dialog>`), associated form labels, visible validation feedback, progressive disclosure for advanced settings and destructive actions.
+- Chart.js is loaded by dynamic import only on pages with charts.
+- Security headers on every response (CSP, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`) via the `SecurityHeaders` middleware.
+
+---
+
+## 11. Backlog
+
+- **Budget sharing**: invite other users to view and edit shared budgets. Reallocations currently assume both budgets are owned by the same user; when sharing is added, ensure reallocations only link budgets the user can edit.

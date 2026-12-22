@@ -1,0 +1,783 @@
+# MCP Server — Tool Reference
+
+Eagle ships a built-in [Model Context Protocol](https://modelcontextprotocol.io) server at `POST /mcp`. This document describes every tool in detail: inputs, outputs, and usage notes.
+
+---
+
+## Table of Contents
+
+- [Getting Started](#getting-started)
+- [Transport & Protocol](#transport--protocol)
+- [Authentication](#authentication)
+- [Rate Limiting](#rate-limiting)
+- [Read Tools](#read-tools)
+  - [list_budgets](#list_budgets)
+  - [get_budget](#get_budget)
+  - [list_transactions](#list_transactions)
+  - [list_reallocations](#list_reallocations)
+  - [list_bank_accounts](#list_bank_accounts)
+  - [list_category_rules](#list_category_rules)
+- [Write Tools (full-control only)](#write-tools-full-control-only)
+  - [create_budget](#create_budget)
+  - [update_budget_month](#update_budget_month)
+  - [create_transaction](#create_transaction)
+  - [update_transaction](#update_transaction)
+  - [delete_transaction](#delete_transaction)
+  - [create_reallocation](#create_reallocation)
+  - [delete_budget](#delete_budget)
+  - [create_category_rule](#create_category_rule)
+  - [update_category_rule](#update_category_rule)
+  - [delete_category_rule](#delete_category_rule)
+  - [apply_category_rules](#apply_category_rules)
+  - [sync_bank_account](#sync_bank_account)
+  - [rename_bank_account](#rename_bank_account)
+  - [delete_bank_account](#delete_bank_account)
+- [Error Handling](#error-handling)
+
+---
+
+## Getting Started
+
+### 1. Create a token
+
+On the **Profile** page (`/profile`), create an MCP token with a name and a permission:
+
+| Scope | What the agent can do |
+|-------|----------------------|
+| **Read-only** (`read`) | List budgets, transactions, reallocations, bank accounts, category rules. Cannot modify anything. |
+| **Full control** (`full`) | Everything read-only can do, plus create/edit/delete budgets, transactions, reallocations, category rules, and sync/rename/delete bank accounts. |
+
+The plain-text token (format: `eagle_<48 random chars>`) is shown **exactly once** at creation. It is stored as a SHA-256 hash and can never be displayed again. You can change a token's scope or revoke it at any time on the same page.
+
+### 2. Configure your agent
+
+```json
+{
+  "mcpServers": {
+    "eagle": {
+      "url": "https://your-eagle-host/mcp",
+      "headers": { "Authorization": "Bearer eagle_..." }
+    }
+  }
+}
+```
+
+---
+
+## Transport & Protocol
+
+- **Endpoint**: `POST /mcp` (single endpoint, stateless).
+- **Transport**: Streamable HTTP — every request gets a plain `application/json` response. No server-initiated streams.
+- **Protocol**: JSON-RPC 2.0, protocol version `2025-06-18`.
+- **Batch requests**: NOT supported (send one message per HTTP request).
+- **Notifications** (no `id` field): acknowledged with `202 Accepted` and an empty body.
+- **CSRF**: the endpoint is exempt from CSRF verification because MCP clients authenticate with a bearer token, not a browser session.
+
+### Supported JSON-RPC methods
+
+| Method | Description |
+|--------|-------------|
+| `initialize` | Handshake. Returns protocol version, server info (`name: "eagle"`), capabilities, and instructions. |
+| `ping` | Health check. Returns an empty object. |
+| `tools/list` | Returns all tool definitions with their JSON Schema `inputSchema`. |
+| `tools/call` | Invoke a tool. Params: `{ "name": "...", "arguments": { ... } }`. |
+
+### Example: initialize
+
+```json
+→ {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+      "protocolVersion": "2025-06-18",
+      "capabilities": {},
+      "clientInfo": { "name": "my-agent", "version": "1.0" }
+    }
+  }
+
+← {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "protocolVersion": "2025-06-18",
+      "capabilities": { "tools": { "listChanged": false } },
+      "serverInfo": { "name": "eagle", "version": "1.0.0" },
+      "instructions": "Personal budget tools for the authenticated Eagle user. ..."
+    }
+  }
+```
+
+### Example: tools/call
+
+```json
+→ {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "tools/call",
+    "params": {
+      "name": "list_budgets",
+      "arguments": {}
+    }
+  }
+
+← {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "result": {
+      "content": [{
+        "type": "text",
+        "text": "{\n  \"budgets\": [\n    {\n      \"id\": 1,\n      \"name\": \"Food\",\n      ...\n    }\n  ]\n}"
+      }]
+    }
+  }
+```
+
+Tool results are returned as JSON-encoded text inside the `content[0].text` field (MCP convention). Money values preserve zero fractions (`500.0`, not `500`).
+
+---
+
+## Authentication
+
+Every request must carry a bearer token:
+
+```
+Authorization: Bearer eagle_<token>
+```
+
+- The token is looked up by its SHA-256 hash in the `mcp_tokens` table.
+- The `last_used_at` timestamp is updated on every successful authentication.
+- Invalid or revoked tokens get a `401` with a JSON-RPC error (code `-32001`).
+- **All tools are scoped to the token owner's data.** An agent can never access another user's budgets, transactions, etc.
+
+---
+
+## Rate Limiting
+
+| Limit | Value | Key |
+|-------|-------|-----|
+| MCP endpoint (per token) | 60 req/min | token hash + IP |
+| MCP endpoint (hard cap per IP) | 120 req/min | client IP |
+| Bank sync tools | 10 req/min | user ID + IP |
+
+Exceeding a limit returns HTTP `429 Too Many Requests`.
+
+---
+
+## Read Tools
+
+Available to both **read-only** and **full-control** tokens.
+
+---
+
+### `list_budgets`
+
+List all budgets of the authenticated user with their current envelope and net borrowed amount.
+
+**Inputs**: none.
+
+**Output**:
+```json
+{
+  "budgets": [
+    {
+      "id": 1,
+      "name": "Food",
+      "start_month": "2025-01",
+      "start_amount": 500.0,
+      "envelope": 1250.50,
+      "net_borrowed": -200.0
+    }
+  ]
+}
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | int | Budget ID (use this for other tools) |
+| `name` | string | Budget name |
+| `start_month` | string `Y-m` | First month of the budget |
+| `start_amount` | float | Initial envelope balance |
+| `envelope` | float | Current cumulative envelope (see FEATURES.md §3.2) |
+| `net_borrowed` | float | Σ(out) − Σ(in) across all reallocations. Positive = net lender, negative = net borrower |
+
+**Notes**:
+- Budgets are ordered by `created_at` descending (newest first).
+- The `envelope` is computed at the current month (or the latest month with data, if in the future).
+
+---
+
+### `get_budget`
+
+Get full details of one budget: monthly budgeted/realized amounts with the running envelope, negative months, and reallocations.
+
+**Inputs**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `budget_id` | int | ✅ | ID of one of your budgets |
+
+**Output**:
+```json
+{
+  "id": 1,
+  "name": "Food",
+  "start_month": "2025-01",
+  "start_amount": 500.0,
+  "envelope": 1250.50,
+  "net_borrowed": -200.0,
+  "negative_months": ["2025-03"],
+  "months": [
+    {
+      "month": "2025-01",
+      "budgeted_amount": 300.0,
+      "realized_amount": 250.0,
+      "envelope": 550.0
+    }
+  ],
+  "reallocations_in": [
+    {
+      "id": 1,
+      "month": "2025-03",
+      "amount": 200.0,
+      "recipient_budget_id": 1,
+      "source_budget_id": 2
+    }
+  ],
+  "reallocations_out": []
+}
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `negative_months` | string[] `Y-m` | Months where the running envelope dipped below zero (empty = healthy) |
+| `months[].budgeted_amount` | float | Target amount set for that month |
+| `months[].realized_amount` | float | Computed from categorized transactions (debits − credits) |
+| `months[].envelope` | float | Running cumulative total up to and including that month |
+| `reallocations_in` | array | Reallocations where this budget is the **recipient** (money received) |
+| `reallocations_out` | array | Reallocations where this budget is the **source** (money lent) |
+
+**Notes**:
+- Use this tool to understand the full financial state of a budget before making changes.
+- `negative_months` tells you where the user needs to resolve a conflict with a reallocation.
+
+---
+
+### `list_transactions`
+
+List one month of manual and bank-synced transactions, with optional filters.
+
+**Inputs**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `month` | string `Y-m` | ❌ | Month to list (defaults to current month) |
+| `budget_id` | int | ❌ | Only transactions categorized into this budget |
+| `uncategorized` | bool | ❌ | Only transactions without a budget (ignored when `budget_id` is provided) |
+
+**Output**:
+```json
+{
+  "month": "2025-06",
+  "total": -145.50,
+  "transactions": [
+    {
+      "id": 42,
+      "budget_id": 1,
+      "budget_name": "Food",
+      "date": "2025-06-15",
+      "amount": 85.50,
+      "is_credit": false,
+      "net_amount": -85.50,
+      "description": "Supermarket",
+      "bank_account_id": 3,
+      "bank_account_name": "Checking",
+      "synced": true
+    }
+  ]
+}
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `total` | float | Net total of the month: Σ(credits) − Σ(debits) |
+| `amount` | float | Always positive (absolute value) |
+| `is_credit` | bool | `true` = credit/refund, `false` = debit |
+| `net_amount` | float | Signed amount: `+amount` if credit, `−amount` if debit |
+| `synced` | bool | `true` if imported from a bank account |
+| `budget_id` | int \| null | `null` = uncategorized |
+
+**Notes**:
+- Transactions are ordered by date descending, then id descending.
+- Use `uncategorized: true` to find transactions that need categorization.
+- The `total` is the net cash flow for the month — negative means more spent than received.
+
+---
+
+### `list_reallocations`
+
+List reallocations (borrowing between your budgets), optionally filtered to one budget.
+
+**Inputs**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `budget_id` | int | ❌ | Only reallocations involving this budget (as source or recipient) |
+
+**Output**:
+```json
+{
+  "reallocations": [
+    {
+      "id": 1,
+      "month": "2025-03",
+      "amount": 200.0,
+      "recipient_budget_id": 1,
+      "source_budget_id": 2
+    }
+  ]
+}
+```
+
+**Notes**:
+- Ordered by month ascending.
+- Without `budget_id`, returns all reallocations where the user is involved (as owner of either the source or recipient budget).
+
+---
+
+### `list_bank_accounts`
+
+List your existing bank accounts and their sync status. **Credentials are never returned.**
+
+**Inputs**: none.
+
+**Output**:
+```json
+{
+  "bank_accounts": [
+    {
+      "id": 3,
+      "name": "Checking",
+      "backend": "cragr",
+      "account_id": "12345678",
+      "sync_status": "done",
+      "sync_result": "imported 5, already known 12 (of 17)",
+      "sync_since": "2025-01-01",
+      "last_synced_at": "2025-06-15 14:30:00"
+    }
+  ]
+}
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `sync_status` | string \| null | `queued`, `running`, `done`, `failed`, or `null` (never synced) |
+| `sync_result` | string \| null | Human-readable progress or result message |
+| `sync_since` | string `Y-m-d` \| null | Only import operations from this date on |
+| `last_synced_at` | string \| null | Timestamp of the last successful sync |
+
+**Notes**:
+- Bank accounts cannot be **created** through MCP (credentials must be entered via the web UI). They can be synced, renamed, and deleted with a full-control token.
+
+---
+
+### `list_category_rules`
+
+List your automatic transaction categorization rules in match order.
+
+**Inputs**: none.
+
+**Output**:
+```json
+{
+  "category_rules": [
+    {
+      "id": 1,
+      "pattern": "supermarket",
+      "budget_id": 1,
+      "budget_name": "Food"
+    }
+  ]
+}
+```
+
+**Notes**:
+- Rules are evaluated in creation order (lowest `id` first) — the first match wins.
+- Matching is case-insensitive substring on the transaction description.
+- Patterns are stored lowercased and trimmed.
+
+---
+
+## Write Tools (full-control only)
+
+All write tools require a **full-control** token. Read-only tokens get a tool error: `"Tool '<name>' requires a full-control token; this token is read-only."`
+
+---
+
+### `create_budget`
+
+Create a new budget.
+
+**Inputs**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `name` | string | ✅ | Budget name (max 255 chars) |
+| `start_month` | string `Y-m` | ✅ | Starting month (e.g. `"2025-01"`) |
+| `start_amount` | number | ✅ | Initial envelope balance (≥ 0, max 9999999999999.99) |
+
+**Output**:
+```json
+{
+  "id": 5,
+  "name": "Vacation",
+  "start_month": "2025-06",
+  "start_amount": 1000.0
+}
+```
+
+**Notes**:
+- The `start_amount` is the initial envelope offset — it should stay non-negative.
+- After creation, use `update_budget_month` to set budgeted amounts for each month.
+
+---
+
+### `update_budget_month`
+
+Set the budgeted amount of one month (creates the month record if needed). Realized is computed from categorized transactions and **cannot be set directly**.
+
+**Inputs**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `budget_id` | int | ✅ | ID of one of your budgets |
+| `month` | string `Y-m` | ✅ | Month to update (e.g. `"2025-06"`) |
+| `budgeted_amount` | number | ✅ | Target amount (≥ 0) |
+
+**Output**:
+```json
+{
+  "budget_id": 1,
+  "month": "2025-06",
+  "budgeted_amount": 400.0,
+  "realized_amount": 250.0,
+  "envelope": 1100.0
+}
+```
+
+**Notes**:
+- **Contiguity rule**: when updating a month after the start month, the previous month must already exist. Error: `"Previous month 2025-05 must be created first."`
+- The `envelope` in the output is the running cumulative total at that month — useful to verify the impact of the change.
+
+---
+
+### `create_transaction`
+
+Record a debit or credit categorized against one of your budgets.
+
+**Inputs**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `budget_id` | int | ✅ | Budget to categorize into |
+| `date` | string `Y-m-d` | ✅ | Transaction date (must be a valid calendar date) |
+| `amount` | number | ✅ | Amount (> 0, always positive) |
+| `description` | string | ❌ | Optional description (max 255 chars) |
+| `is_credit` | bool | ❌ | `true` for a credit/refund, `false` for a debit (default: `false`) |
+
+**Output**: the serialized transaction (same shape as `list_transactions` items).
+
+**Notes**:
+- `amount` is always positive; use `is_credit` to indicate direction.
+- The transaction immediately affects the budget's realized amount and envelope.
+- The date **cannot be changed** afterwards (immutable, like reallocation months).
+
+---
+
+### `update_transaction`
+
+Update a transaction's amount, description, credit flag, or budget. Set `budget_id` to `null` to uncategorize it. **The date is immutable.**
+
+**Inputs**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `transaction_id` | int | ✅ | ID of one of your transactions |
+| `budget_id` | int \| null | ❌ | New budget, or `null` to uncategorize |
+| `amount` | number | ❌ | New amount (> 0) |
+| `description` | string \| null | ❌ | New description, or `null` to clear |
+| `is_credit` | bool | ❌ | New credit flag |
+
+**Output**: the updated serialized transaction.
+
+**Notes**:
+- Provide at least one field to update, otherwise: `"Provide at least one field to update."`
+- Only the fields you pass are changed; others keep their current values.
+
+---
+
+### `delete_transaction`
+
+Delete a transaction.
+
+**Inputs**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `transaction_id` | int | ✅ | ID of one of your transactions |
+
+**Output**:
+```json
+{ "deleted": true, "id": 42 }
+```
+
+**Notes**:
+- Deleting a transaction immediately changes the budget's realized amount and envelope.
+
+---
+
+### `create_reallocation`
+
+Move money from one of your budgets (source) to another (recipient) for a given month.
+
+**Inputs**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `recipient_budget_id` | int | ✅ | Budget receiving the money |
+| `source_budget_id` | int | ✅ | Budget the money is taken from |
+| `month` | string `Y-m` | ✅ | Month the reallocation applies to |
+| `amount` | number | ✅ | Amount to move (> 0) |
+
+**Output**:
+```json
+{
+  "id": 7,
+  "recipient_budget_id": 1,
+  "source_budget_id": 2,
+  "month": "2025-06",
+  "amount": 200.0
+}
+```
+
+**Notes**:
+- **No self-reallocation**: source and recipient must be different budgets.
+- **Unique per (recipient, source, month)**: creating a duplicate returns an error. Delete the existing one first.
+- The reallocation affects both budgets' envelopes **from that month onward** (cumulative).
+- The month **cannot be changed** afterwards. To correct a wrong month, delete and recreate.
+- Amounts are **never repaid** — this is a permanent move between envelopes.
+- Use this to resolve negative envelope months (see `get_budget` → `negative_months`).
+
+---
+
+### `delete_budget`
+
+Delete a budget with its months, transactions, and reallocations.
+
+**Inputs**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `budget_id` | int | ✅ | ID of one of your budgets |
+
+**Output**:
+```json
+{ "deleted": true, "id": 5 }
+```
+
+**Notes**:
+- **Destructive and irreversible.** All months, categorized transactions, and reallocations involving this budget are deleted (via cascade).
+- Synced transactions from bank accounts are kept but become uncategorized.
+
+---
+
+### `create_category_rule`
+
+Create a case-insensitive name rule that categorizes matching synced transactions into one of your budgets.
+
+**Inputs**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `pattern` | string | ✅ | Substring to match in transaction descriptions (max 255 chars, lowercased+trimmed on save) |
+| `budget_id` | int | ✅ | Budget to categorize matching transactions into |
+
+**Output**:
+```json
+{
+  "id": 3,
+  "pattern": "supermarket",
+  "budget_id": 1,
+  "budget_name": "Food"
+}
+```
+
+**Notes**:
+- The pattern must be **unique per user** (case-insensitive).
+- The pattern must contain at least one non-blank character.
+- Rules are evaluated in creation order — the first match wins.
+- New rules apply to **future** imports. Use `apply_category_rules` to categorize existing uncategorized transactions.
+
+---
+
+### `update_category_rule`
+
+Change a category rule's pattern or target budget. Existing transactions keep their category.
+
+**Inputs**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `category_rule_id` | int | ✅ | ID of one of your category rules |
+| `pattern` | string | ✅ | New pattern |
+| `budget_id` | int | ✅ | New target budget |
+
+**Output**: the updated serialized category rule.
+
+**Notes**:
+- Both `pattern` and `budget_id` are required (full replace, not partial update).
+- Changing a rule does **not** re-categorize existing transactions. Use `apply_category_rules` if needed (but note it only touches uncategorized transactions).
+
+---
+
+### `delete_category_rule`
+
+Delete a category rule without changing existing transactions.
+
+**Inputs**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `category_rule_id` | int | ✅ | ID of one of your category rules |
+
+**Output**:
+```json
+{ "deleted": true, "id": 3 }
+```
+
+---
+
+### `apply_category_rules`
+
+Apply your rules to existing uncategorized bank-synced transactions. Already-categorized transactions are not changed.
+
+**Inputs**: none.
+
+**Output**:
+```json
+{ "categorized": 7 }
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `categorized` | int | Number of transactions newly categorized |
+
+**Notes**:
+- Only **uncategorized synced** transactions are considered (manual transactions and already-categorized ones are untouched).
+- Rules are applied in creation order — first match wins.
+- Useful after creating new rules or after importing transactions that didn't match any rule at import time.
+
+---
+
+### `sync_bank_account`
+
+Queue a woob sync for an existing bank account.
+
+**Inputs**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `bank_account_id` | int | ✅ | ID of one of your bank accounts |
+
+**Output**:
+```json
+{
+  "queued": true,
+  "bank_account": {
+    "id": 3,
+    "name": "Checking",
+    "backend": "cragr",
+    "account_id": "12345678",
+    "sync_status": "queued",
+    "sync_result": null,
+    "sync_since": "2025-01-01",
+    "last_synced_at": "2025-06-15 14:30:00"
+  }
+}
+```
+
+**Notes**:
+- The sync runs **asynchronously** in a background job. Poll `list_bank_accounts` to check progress (`sync_status` → `running` → `done`/`failed`, `sync_result` has the live counter).
+- **Rate-limited**: 10 attempts/min per user+IP.
+- Only one sync per account can run at a time. If one is already in progress: `"A sync is already in progress for this bank account (...)"`.
+- Requires woob installed on the host. Bank accounts must have been created via the web UI first (MCP cannot create them).
+
+---
+
+### `rename_bank_account`
+
+Rename an existing bank account without changing its credentials.
+
+**Inputs**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `bank_account_id` | int | ✅ | ID of one of your bank accounts |
+| `name` | string | ✅ | New name (max 255 chars) |
+
+**Output**: the updated serialized bank account.
+
+---
+
+### `delete_bank_account`
+
+Delete an existing bank account. Its synced transactions are **kept** but unlinked.
+
+**Inputs**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `bank_account_id` | int | ✅ | ID of one of your bank accounts |
+
+**Output**:
+```json
+{ "deleted": true, "id": 3 }
+```
+
+**Notes**:
+- Synced transactions are **not deleted** — they remain in the transaction list (as uncategorized if they had no budget).
+- The encrypted credentials are deleted with the account.
+
+---
+
+## Error Handling
+
+### JSON-RPC errors (protocol level)
+
+Returned when the request itself is malformed:
+
+| Code | Meaning |
+|------|---------|
+| `-32700` | Parse error (invalid JSON body) — HTTP 400 |
+| `-32600` | Invalid Request (missing/wrong `method`, batch not supported, wrong `jsonrpc` version) — HTTP 400 |
+| `-32601` | Method not found |
+| `-32602` | Invalid params (unknown tool, missing `name`, `arguments` not an object) |
+| `-32001` | Authentication failed (missing/invalid/revoked token) — HTTP 401 |
+
+### Tool errors (application level)
+
+Returned inside a successful JSON-RPC response when the tool call itself fails:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": 2,
+  "result": {
+    "content": [{ "type": "text", "text": "Budget 99 not found." }],
+    "isError": true
+  }
+}
+```
+
+Common tool errors:
+
+| Error | Cause |
+|-------|-------|
+| `"Budget {id} not found."` | Invalid or foreign `budget_id` |
+| `"Transaction {id} not found."` | Invalid or foreign `transaction_id` |
+| `"Bank account {id} not found."` | Invalid or foreign `bank_account_id` |
+| `"Category rule {id} not found."` | Invalid or foreign `category_rule_id` |
+| `"Argument '{key}' must be ..."` | Validation failure on an input |
+| `"Tool '{name}' requires a full-control token..."` | Write tool called with a read-only token |
+| `"Previous month {Y-m} must be created first."` | Contiguity rule violation |
+| `"A reallocation from this source already exists for that month..."` | Duplicate reallocation |
+| `"Cannot reallocate within the same budget."` | Self-reallocation attempt |
+| `"A category rule with this pattern already exists."` | Duplicate pattern |
+| `"Too many bank sync attempts. Please retry later."` | Bank sync rate limit exceeded |
+| `"A sync is already in progress for this bank account..."` | Concurrent sync attempt |
+
+All IDs are **owner-scoped**: referencing another user's resource returns "not found" (no information leakage).

@@ -536,6 +536,6 @@ Exceeding a limit returns HTTP `429 Too Many Requests`.
 - **Owner scoping**: every resource query is filtered by `Auth::id()` (or the MCP token owner). Accessing another user's resource returns 404 (web) or a "not found" tool error (MCP) — no information leakage.
 - **CSRF**: enabled for all browser routes (disabled in tests). The `/mcp` endpoint is exempt (bearer-token auth).
 - **Security headers**: CSP, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy` on every response (`SecurityHeaders` middleware).
-- **Session security**: `SESSION_SECURE_COOKIE=true` and `SESSION_ENCRYPT=true` by default. `AuthenticateSession` middleware invalidates stale sessions after a password change.
+- **Session security**: `SESSION_SECURE_COOKIE=true` and `SESSION_ENCRYPT=true` are shipped enabled in `.env.example` (the config-level defaults are off). `AuthenticateSession` middleware invalidates stale sessions after a password change.
 - **Trusted proxies**: `X-Forwarded-*` headers are only honored from IPs listed in `TRUSTED_PROXIES` (unset = trust no proxy).
 - **Credentials**: bank credentials are encrypted at rest (AES-256-CBC via APP_KEY), never on the woob command line, and redacted from all error messages.

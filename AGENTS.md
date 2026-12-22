@@ -3,7 +3,7 @@
 ## Project Overview
 Eagle is a Laravel 13 personal budget management web app (single full-stack app, not a monorepo).
 Backend: PHP/Laravel + SQLite/MySQL/PostgreSQL. Frontend: Blade templates + Tailwind CSS 4 via Vite.
-Testing: PHPUnit (no Pest). No CI, no pre-commit hooks.
+Testing: PHPUnit (no Pest). No test CI, no pre-commit hooks (a Docker image CI workflow exists, see Conventions & Gotchas).
 
 - Feature specification (implemented vs planned): see `SPECS.md`.
 - Detailed feature docs (data model, calculations): see `docs/FEATURES.md`.

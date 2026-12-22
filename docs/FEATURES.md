@@ -213,7 +213,7 @@ Unique constraint: `unique(bank_account_id, external_id)` — prevents duplicate
 - The **net amount** of a transaction is: `is_credit ? +amount : −amount`.
 - **Date is immutable** after creation (like reallocation months). Amount, description, budget, and `is_credit` can be edited.
 - A transaction's budget must belong to the authenticated user.
-- Deleting a budget cascades to its transactions. Deleting a bank account **keeps** its synced transactions (they become unlinked, `bank_account_id` stays but the account is gone — they remain visible as uncategorized).
+- Deleting a budget cascades to its transactions (manual **and** synced ones categorized into it). Deleting a bank account **keeps** its synced transactions in the database and sets their `bank_account_id` to `null` (`nullOnDelete`). Categorized transactions remain visible via their budget; uncategorized ones are no longer matched by owner-scoped queries (they stay in the database but disappear from the UI).
 - Categorized transactions drive realized amounts and computed metrics; they never mutate stored budgeted amounts.
 
 ### Monthly list page (`/transactions`)

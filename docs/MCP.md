@@ -576,8 +576,7 @@ Delete a budget with its months, transactions, and reallocations.
 ```
 
 **Notes**:
-- **Destructive and irreversible.** All months, categorized transactions, and reallocations involving this budget are deleted (via cascade).
-- Synced transactions from bank accounts are kept but become uncategorized.
+- **Destructive and irreversible.** All months, reallocations involving this budget, and **all transactions categorized into it — manual and bank-synced alike — are deleted** (via cascade). Only synced transactions that were uncategorized or categorized into *other* budgets survive.
 
 ---
 
@@ -729,7 +728,7 @@ Delete an existing bank account. Its synced transactions are **kept** but unlink
 ```
 
 **Notes**:
-- Synced transactions are **not deleted** — they remain in the transaction list (as uncategorized if they had no budget).
+- Synced transactions are **not deleted** — their `bank_account_id` is set to `null` (`nullOnDelete`). Categorized ones remain visible via their budget; uncategorized ones stay in the database but are no longer matched by owner-scoped queries.
 - The encrypted credentials are deleted with the account.
 
 ---

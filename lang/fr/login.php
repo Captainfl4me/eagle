@@ -8,6 +8,6 @@ return [
     'password' => 'Mot de passe',
     'submit' => 'Se connecter',
     'no_account' => 'Pas encore de compte ?',
-    'register_link' => "Inscrivez-vous ici",
+    'register_link' => 'Inscrivez-vous ici',
 
 ];

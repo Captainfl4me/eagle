@@ -130,7 +130,13 @@ class LocaleTest extends TestCase
         $this->get('/login')
             ->assertOk()
             ->assertSee('hreflang="fr"', false)
-            ->assertSee('hreflang="en"', false)
+            ->assertSee('aria-current="true"', false)
             ->assertSee('/locale/fr', false);
+
+        $this->withSession(['locale' => 'fr'])->get('/login')
+            ->assertOk()
+            ->assertSee('hreflang="en"', false)
+            ->assertSee('aria-current="true"', false)
+            ->assertSee('/locale/en', false);
     }
 }

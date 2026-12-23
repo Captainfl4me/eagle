@@ -16,7 +16,7 @@ return [
         'rent' => 'Loyer',
         'savings' => 'Épargne',
         'budgeted_vs_spent' => 'Budgété vs dépensé',
-        'sr_description' => "Un aperçu illustratif de la répartition des enveloppes et des graphiques mensuels budgété vs dépensé.",
+        'sr_description' => 'Un aperçu illustratif de la répartition des enveloppes et des graphiques mensuels budgété vs dépensé.',
     ],
 
     'features' => [

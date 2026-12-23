@@ -7,7 +7,7 @@
         <h1 class="text-4xl font-bold tracking-tight sm:text-5xl">Take control of your money with {{ config('app.name', 'Eagle Budget') }}</h1>
         <p class="mx-auto mt-6 max-w-2xl text-lg leading-relaxed text-muted">
             {{ config('app.name', 'Eagle Budget') }} is a personal budget manager based on the envelope method:
-            create budgets, track planned vs spent amounts month by month, and move money
+            create budgets, track budgeted vs spent amounts month by month, and move money
             between budgets when you need to.
         </p>
         <div class="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
@@ -35,7 +35,7 @@
                     </div>
                 </div>
                 <div class="rounded-lg border border-line bg-surface-alt p-4">
-                    <p class="mb-3 text-sm text-muted">Planned vs spent</p>
+                    <p class="mb-3 text-sm text-muted">Budgeted vs spent</p>
                     <div class="flex h-24 items-end gap-2">
                         <div class="h-[80%] w-8 rounded-t bg-primary"></div>
                         <div class="h-[60%] w-8 rounded-t bg-secondary"></div>
@@ -46,7 +46,7 @@
                     </div>
                 </div>
             </div>
-            <p class="sr-only">An illustrative preview of envelope allocation and monthly planned versus spent charts.</p>
+            <p class="sr-only">An illustrative preview of envelope allocation and monthly budgeted versus spent charts.</p>
         </div>
     </section>
 
@@ -57,7 +57,7 @@
         </div>
         <div class="card space-y-2">
             <h2 class="text-lg font-semibold">Monthly tracking</h2>
-            <p class="text-sm leading-relaxed text-muted">Set planned amounts every month; spent amounts come from your categorized transactions. The running envelope is computed for you and alerts you when it dips below zero.</p>
+            <p class="text-sm leading-relaxed text-muted">Set budgeted amounts every month; spent amounts come from your categorized transactions. The running envelope is computed for you and alerts you when it dips below zero.</p>
         </div>
         <div class="card space-y-2">
             <h2 class="text-lg font-semibold">Reallocations</h2>

@@ -56,6 +56,12 @@ class McpServerTest extends TestCase
         ]);
     }
 
+    protected function tearDown(): void
+    {
+        Carbon::setTestNow();
+        parent::tearDown();
+    }
+
     private function mcp(string $method, array $params = [], ?string $token = null, $id = 1)
     {
         $headers = [];
@@ -141,9 +147,10 @@ class McpServerTest extends TestCase
         $response->assertOk();
         $names = collect($response->json('result.tools'))->pluck('name');
 
-        foreach (['list_budgets', 'get_budget', 'list_transactions', 'list_reallocations',
+        foreach (['list_budgets', 'get_budget', 'list_transactions', 'list_planned_transactions', 'list_reallocations',
             'list_bank_accounts', 'list_category_rules', 'create_budget', 'update_budget_month',
-            'create_transaction', 'update_transaction', 'delete_transaction', 'create_reallocation',
+            'create_transaction', 'create_planned_transaction', 'complete_planned_transaction',
+            'update_transaction', 'delete_transaction', 'create_reallocation',
             'delete_budget', 'create_category_rule', 'update_category_rule', 'delete_category_rule',
             'apply_category_rules', 'sync_bank_account', 'rename_bank_account', 'delete_bank_account'] as $tool) {
             $this->assertContains($tool, $names);
@@ -322,6 +329,208 @@ class McpServerTest extends TestCase
         $re = $this->callTool($this->readToken, 'list_reallocations');
         $this->assertFalse($re['isError']);
         $this->assertSame([], $re['payload']['reallocations']);
+    }
+
+    public function test_mcp_hides_pending_planned_transactions_and_exposes_confirmed_plan_metadata()
+    {
+        $pending = Transaction::create([
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-01-20',
+            'planned_date' => '2024-01-20',
+            'amount' => 30,
+            'description' => 'Pending plan',
+            'status' => Transaction::STATUS_PENDING,
+            'transaction_type' => Transaction::TYPE_DEBIT,
+        ]);
+        $confirmed = Transaction::create([
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-01-21',
+            'planned_date' => '2024-01-20',
+            'actual_date' => '2024-01-21',
+            'amount' => 40,
+            'description' => 'Confirmed plan',
+            'status' => Transaction::STATUS_COMPLETED,
+            'transaction_type' => Transaction::TYPE_REFUND,
+            'is_credit' => true,
+        ]);
+
+        $result = $this->callTool($this->readToken, 'list_transactions', ['month' => '2024-01']);
+
+        $this->assertFalse($result['isError']);
+        $this->assertCount(1, $result['payload']['transactions']);
+        $this->assertSame($confirmed->id, $result['payload']['transactions'][0]['id']);
+        $this->assertSame(Transaction::STATUS_COMPLETED, $result['payload']['transactions'][0]['status']);
+        $this->assertSame(Transaction::TYPE_REFUND, $result['payload']['transactions'][0]['transaction_type']);
+        $this->assertSame('2024-01-20', $result['payload']['transactions'][0]['planned_date']);
+        $this->assertSame('2024-01-21', $result['payload']['transactions'][0]['actual_date']);
+
+        $update = $this->callTool($this->fullToken, 'update_transaction', [
+            'transaction_id' => $pending->id,
+            'amount' => 35,
+        ]);
+        $this->assertTrue($update['isError']);
+        $this->assertSame(30.0, (float) $pending->fresh()->amount);
+    }
+
+    public function test_full_token_can_create_list_suggest_and_complete_planned_transactions()
+    {
+        Carbon::setTestNow('2026-12-23 12:00:00');
+
+        $created = $this->callTool($this->fullToken, 'create_planned_transaction', [
+            'budget_id' => $this->groceries->id,
+            'planned_date' => '2026-12-20',
+            'amount' => 30,
+            'transaction_type' => Transaction::TYPE_DEBIT,
+            'description' => 'MCP planned movement',
+        ]);
+
+        $this->assertFalse($created['isError'], $created['text']);
+        $this->assertSame(Transaction::STATUS_PENDING, $created['payload']['status']);
+        $this->assertSame('2026-12-20', $created['payload']['planned_date']);
+        $this->assertTrue($created['payload']['overdue']);
+        $this->assertSame([], $created['payload']['matching_transactions']);
+        $plannedId = $created['payload']['id'];
+
+        $manual = $this->callTool($this->fullToken, 'create_transaction', [
+            'budget_id' => $this->groceries->id,
+            'date' => '2026-12-21',
+            'amount' => 30,
+            'description' => 'MCP manual match',
+            'is_credit' => false,
+        ]);
+        $account = BankAccount::factory()->create(['user_id' => $this->user->id]);
+        $synced = Transaction::create([
+            'budget_id' => $this->groceries->id,
+            'bank_account_id' => $account->id,
+            'external_id' => 'mcp-synced-match',
+            'date' => '2026-12-22',
+            'amount' => 30,
+            'description' => 'MCP synced match',
+            'is_credit' => false,
+        ]);
+
+        $list = $this->callTool($this->readToken, 'list_planned_transactions', [
+            'status' => 'pending',
+            'type' => 'debit',
+            'budget_id' => $this->groceries->id,
+        ]);
+
+        $this->assertFalse($list['isError'], $list['text']);
+        $this->assertSame(1, $list['payload']['total']);
+        $this->assertSame($plannedId, $list['payload']['planned_transactions'][0]['id']);
+        $this->assertCount(2, $list['payload']['planned_transactions'][0]['matching_transactions']);
+        $this->assertEqualsCanonicalizing(
+            [$manual['payload']['id'], $synced->id],
+            array_column($list['payload']['planned_transactions'][0]['matching_transactions'], 'id')
+        );
+
+        $completed = $this->callTool($this->fullToken, 'complete_planned_transaction', [
+            'transaction_id' => $plannedId,
+            'matched_transaction_id' => $manual['payload']['id'],
+        ]);
+
+        $this->assertFalse($completed['isError'], $completed['text']);
+        $this->assertSame(Transaction::STATUS_COMPLETED, $completed['payload']['status']);
+        $this->assertSame($manual['payload']['id'], $completed['payload']['matched_transaction_id']);
+        $this->assertSame($manual['payload']['id'], $completed['payload']['matched_transaction']['id']);
+        $this->assertSame('2026-12-21', $completed['payload']['actual_date']);
+        $this->assertSame([], $completed['payload']['matching_transactions']);
+
+        $completedList = $this->callTool($this->readToken, 'list_planned_transactions', ['status' => 'completed']);
+        $this->assertSame(1, $completedList['payload']['total']);
+        $this->assertSame($manual['payload']['id'], $completedList['payload']['planned_transactions'][0]['matched_transaction']['id']);
+
+        $actualTransactions = $this->callTool($this->readToken, 'list_transactions', ['month' => '2026-12']);
+        $this->assertCount(2, $actualTransactions['payload']['transactions']);
+        $this->assertNotContains($plannedId, array_column($actualTransactions['payload']['transactions'], 'id'));
+        $this->assertSame(-60.0, $actualTransactions['payload']['total']);
+
+        $duplicate = $this->callTool($this->fullToken, 'complete_planned_transaction', [
+            'transaction_id' => $plannedId,
+            'actual_date' => '2026-12-23',
+        ]);
+        $this->assertTrue($duplicate['isError']);
+    }
+
+    public function test_full_token_can_complete_a_planned_transaction_with_an_actual_date()
+    {
+        $created = $this->callTool($this->fullToken, 'create_planned_transaction', [
+            'budget_id' => $this->groceries->id,
+            'planned_date' => '2027-01-15',
+            'amount' => 20,
+            'transaction_type' => Transaction::TYPE_REFUND,
+            'description' => 'MCP planned refund',
+        ]);
+        $plannedId = $created['payload']['id'];
+
+        $completed = $this->callTool($this->fullToken, 'complete_planned_transaction', [
+            'transaction_id' => $plannedId,
+            'actual_date' => '2027-01-16',
+        ]);
+
+        $this->assertFalse($completed['isError'], $completed['text']);
+        $this->assertSame(Transaction::STATUS_COMPLETED, $completed['payload']['status']);
+        $this->assertSame(Transaction::TYPE_REFUND, $completed['payload']['transaction_type']);
+        $this->assertTrue($completed['payload']['is_credit']);
+        $this->assertSame('2027-01-16', $completed['payload']['actual_date']);
+        $this->assertNull($completed['payload']['matched_transaction_id']);
+
+        $transactions = $this->callTool($this->readToken, 'list_transactions', ['month' => '2027-01']);
+        $this->assertCount(1, $transactions['payload']['transactions']);
+        $this->assertSame($plannedId, $transactions['payload']['transactions'][0]['id']);
+        $this->assertSame(20.0, $transactions['payload']['total']);
+    }
+
+    public function test_planned_transaction_mcp_validates_completion_and_ownership()
+    {
+        Carbon::setTestNow('2026-12-23 12:00:00');
+        $created = $this->callTool($this->fullToken, 'create_planned_transaction', [
+            'budget_id' => $this->groceries->id,
+            'planned_date' => '2026-12-20',
+            'amount' => 30,
+            'transaction_type' => Transaction::TYPE_DEBIT,
+        ]);
+        $plannedId = $created['payload']['id'];
+
+        $missing = $this->callTool($this->fullToken, 'complete_planned_transaction', ['transaction_id' => $plannedId]);
+        $this->assertTrue($missing['isError']);
+        $this->assertStringContainsString('exactly one', $missing['text']);
+
+        $both = $this->callTool($this->fullToken, 'complete_planned_transaction', [
+            'transaction_id' => $plannedId,
+            'actual_date' => '2026-12-23',
+            'matched_transaction_id' => 999,
+        ]);
+        $this->assertTrue($both['isError']);
+        $this->assertStringContainsString('exactly one', $both['text']);
+
+        $invalidMatch = $this->callTool($this->fullToken, 'complete_planned_transaction', [
+            'transaction_id' => $plannedId,
+            'matched_transaction_id' => 999,
+        ]);
+        $this->assertTrue($invalidMatch['isError']);
+        $this->assertSame(Transaction::STATUS_PENDING, Transaction::find($plannedId)->status);
+
+        $other = User::factory()->create();
+        $otherBudget = Budget::factory()->create(['user_id' => $other->id]);
+        $foreign = Transaction::create([
+            'budget_id' => $otherBudget->id,
+            'date' => '2026-12-20',
+            'planned_date' => '2026-12-20',
+            'amount' => 30,
+            'status' => Transaction::STATUS_PENDING,
+            'transaction_type' => Transaction::TYPE_DEBIT,
+        ]);
+
+        $list = $this->callTool($this->readToken, 'list_planned_transactions');
+        $this->assertNotContains($foreign->id, array_column($list['payload']['planned_transactions'], 'id'));
+
+        $foreignCompletion = $this->callTool($this->fullToken, 'complete_planned_transaction', [
+            'transaction_id' => $foreign->id,
+            'actual_date' => '2026-12-23',
+        ]);
+        $this->assertTrue($foreignCompletion['isError']);
+        $this->assertSame(Transaction::STATUS_PENDING, $foreign->fresh()->status);
     }
 
     public function test_read_only_token_cannot_use_write_tools()
@@ -871,6 +1080,13 @@ class McpServerTest extends TestCase
 
         $tools = [
             'update_transaction' => ['transaction_id' => $transaction->id, 'amount' => 99],
+            'create_planned_transaction' => [
+                'budget_id' => $this->groceries->id,
+                'planned_date' => '2024-01-02',
+                'amount' => 20,
+                'transaction_type' => Transaction::TYPE_DEBIT,
+            ],
+            'complete_planned_transaction' => ['transaction_id' => $transaction->id, 'actual_date' => '2024-01-02'],
             'create_category_rule' => ['pattern' => 'new rule', 'budget_id' => $this->rent->id],
             'update_category_rule' => ['category_rule_id' => $rule->id, 'pattern' => 'updated', 'budget_id' => $this->rent->id],
             'delete_category_rule' => ['category_rule_id' => $rule->id],

@@ -66,11 +66,17 @@ class BankSyncServiceTest extends TestCase
         $this->assertSame('2026-01-05', $expense->date->format('Y-m-d'));
         $this->assertSame('42.50', $expense->amount); // abs(), invariant amount > 0
         $this->assertFalse($expense->is_credit);
+        $this->assertSame(Transaction::STATUS_COMPLETED, $expense->status);
+        $this->assertSame(Transaction::TYPE_DEBIT, $expense->transaction_type);
+        $this->assertSame('2026-01-05', $expense->actual_date->format('Y-m-d'));
         $this->assertSame('CARD PAYMENT GROCERY', $expense->description);
 
         $income = Transaction::where('external_id', 'op2')->sole();
         $this->assertSame('1500.00', $income->amount);
         $this->assertTrue($income->is_credit);
+        $this->assertSame(Transaction::STATUS_COMPLETED, $income->status);
+        $this->assertSame(Transaction::TYPE_CREDIT, $income->transaction_type);
+        $this->assertSame('2026-01-20', $income->actual_date->format('Y-m-d'));
 
         // The client was called with the account's own id/module/credentials and a per-account instance.
         $this->assertSame('73941722595', $fake->streamCalls[0]['account_id']);

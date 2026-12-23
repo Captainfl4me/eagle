@@ -33,7 +33,7 @@ class TransactionController extends Controller
         }
 
         $transactions = $this->ownTransactions()
-            ->with(['budget', 'bankAccount'])
+            ->with(['budget', 'bankAccount', 'matchedPlans'])
             ->when($budgetFilter, fn ($q) => $q->where('budget_id', $budgetFilter->id))
             ->when(! $budgetFilter && $uncategorizedOnly, fn ($q) => $q->whereNull('budget_id'))
             ->whereBetween('date', [$monthStart, $monthEnd])
@@ -184,7 +184,7 @@ class TransactionController extends Controller
      */
     private function ownTransactions()
     {
-        return Transaction::where(function ($q) {
+        return Transaction::completed()->where(function ($q) {
             $q->whereHas('budget', function ($b) {
                 $b->where('user_id', Auth::id());
             })->orWhereHas('bankAccount', function ($a) {

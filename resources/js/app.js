@@ -108,7 +108,7 @@ async function renderCharts() {
                 labels,
                 datasets: [
                     {
-                        label: 'Planned',
+                        label: 'Budgeted',
                         data: budgeted,
                         backgroundColor: colors.primary,
                         borderRadius: 4,

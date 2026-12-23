@@ -49,7 +49,7 @@
     @if ($budgets->isEmpty())
         <div class="card py-12 text-center">
             <h2 class="text-xl font-semibold">Welcome to your budget dashboard</h2>
-            <p class="mx-auto mt-3 max-w-lg leading-relaxed text-muted">Start by creating an envelope. Then add its monthly planned amount and categorize transactions to see your balance here.</p>
+            <p class="mx-auto mt-3 max-w-lg leading-relaxed text-muted">Start by creating an envelope. Then add its monthly budgeted amount and categorize transactions to see your balance here.</p>
             <a href="{{ route('budgets.create') }}" class="btn-primary mt-6">Create your first budget</a>
         </div>
     @else
@@ -59,7 +59,7 @@
                 <p class="mt-2 text-2xl font-bold {{ $totals['envelope'] < 0 ? 'text-danger' : 'text-success' }}">{{ \App\Support\Money::format($totals['envelope']) }}</p>
             </div>
             <div class="card">
-                <h2 class="text-sm font-medium text-muted">Planned this month</h2>
+                <h2 class="text-sm font-medium text-muted">Budgeted this month</h2>
                 <p class="mt-2 text-2xl font-bold">{{ \App\Support\Money::format($totals['budgeted']) }}</p>
             </div>
             <div class="card">
@@ -93,16 +93,16 @@
 
             <section aria-labelledby="cashflow-chart-title" class="card">
                 <h2 id="cashflow-chart-title" class="text-lg font-semibold">Cash flow · {{ $cashflow['month'] }}</h2>
-                <p class="help">Recorded planned vs spent (net) amounts for the same selected month.</p>
+                <p class="help">Recorded budgeted vs spent (net) amounts for the same selected month.</p>
                 <div class="chart-container mt-4">
-                    <canvas id="cashflow-chart" role="img" aria-label="Planned versus spent net amounts by budget for {{ $month->format('F Y') }}. A data table follows." data-labels='@json($cashflow['labels'])' data-budgeted='@json($cashflow['budgeted'])' data-realized='@json($cashflow['realized'])'>See the cash flow data table below.</canvas>
+                    <canvas id="cashflow-chart" role="img" aria-label="Budgeted versus spent net amounts by budget for {{ $month->format('F Y') }}. A data table follows." data-labels='@json($cashflow['labels'])' data-budgeted='@json($cashflow['budgeted'])' data-realized='@json($cashflow['realized'])'>See the cash flow data table below.</canvas>
                 </div>
                 <details class="mt-4">
                     <summary class="link disclosure-summary text-sm">View cash flow data table</summary>
                     <div class="mt-3 overflow-x-auto">
                         <table class="w-full text-left text-sm">
-                            <caption class="sr-only">Planned and spent net amounts for {{ $month->format('F Y') }}</caption>
-                            <thead><tr><th scope="col" class="py-2 pr-4">Budget</th><th scope="col" class="py-2 text-right">Planned</th><th scope="col" class="py-2 text-right">Spent (net)</th></tr></thead>
+                            <caption class="sr-only">Budgeted and spent net amounts for {{ $month->format('F Y') }}</caption>
+                            <thead><tr><th scope="col" class="py-2 pr-4">Budget</th><th scope="col" class="py-2 text-right">Budgeted</th><th scope="col" class="py-2 text-right">Spent (net)</th></tr></thead>
                             <tbody>
                                 @foreach ($budgets as $budget)
                                     <tr class="border-t border-line"><th scope="row" class="py-2 pr-4 font-medium">{{ $budget->name }}</th><td class="py-2 text-right">{{ \App\Support\Money::format($budget->budgeted) }}</td><td class="py-2 text-right">{{ \App\Support\Money::format($budget->realized) }}</td></tr>
@@ -129,7 +129,7 @@
                                 <p class="mt-1 text-2xl font-bold {{ $budget->total < 0 ? 'text-danger' : 'text-success' }}">{{ \App\Support\Money::format($budget->total) }}</p>
                             </div>
                             <dl class="mt-auto grid grid-cols-2 gap-3 text-sm">
-                                <div><dt class="text-muted">Planned</dt><dd class="mt-1 font-medium">{{ \App\Support\Money::format($budget->budgeted) }}</dd></div>
+                                <div><dt class="text-muted">Budgeted</dt><dd class="mt-1 font-medium">{{ \App\Support\Money::format($budget->budgeted) }}</dd></div>
                                 <div><dt class="text-muted">Spent (net)</dt><dd class="mt-1 font-medium">{{ \App\Support\Money::format($budget->realized) }}</dd></div>
                             </dl>
                             <p class="text-sm text-muted">{{ $budget->net_borrowed >= 0 ? 'Lent' : 'Borrowed' }} {{ \App\Support\Money::format(abs($budget->net_borrowed)) }} overall</p>

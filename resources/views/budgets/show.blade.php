@@ -74,7 +74,7 @@
                     <input type="hidden" name="month" value="{{ ($currentMonth ?? $budget->start_month)->toDateString() }}">
                     @include('partials.field-error', ['field' => 'month', 'id' => 'month-error'])
                     <div>
-                        <label for="budgeted_amount" class="label">Planned amount ({{ config('app.currency') }})</label>
+                        <label for="budgeted_amount" class="label">Budgeted amount ({{ config('app.currency') }})</label>
                         <input type="number" step="0.01" min="0" inputmode="decimal" name="budgeted_amount" value="{{ old('budgeted_amount', number_format($budgetedDefault, 2, '.', '')) }}" id="budgeted_amount" required class="input" @if ($errors->has('budgeted_amount')) aria-describedby="budgeted_amount-error" @endif aria-invalid="{{ $errors->has('budgeted_amount') ? 'true' : 'false' }}">
                         @include('partials.field-error', ['field' => 'budgeted_amount'])
                     </div>
@@ -180,11 +180,11 @@
                         @include('partials.field-error', ['field' => 'to_month'])
                     </div>
                     <div>
-                        <label for="range_budgeted_amount" class="label">Planned amount</label>
+                        <label for="range_budgeted_amount" class="label">Budgeted amount</label>
                         <input type="number" step="0.01" min="0" inputmode="decimal" name="budgeted_amount" id="range_budgeted_amount" value="{{ old('budgeted_amount') }}" required class="input">
                         @include('partials.field-error', ['field' => 'budgeted_amount', 'id' => 'range_budgeted_amount-error'])
                     </div>
-                    <p class="help">Sets the planned amount on every month of the range.</p>
+                    <p class="help">Sets the budgeted amount on every month of the range.</p>
                     <button type="submit" class="btn-primary w-full">Apply to month range</button>
                 </form>
             </details>

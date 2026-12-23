@@ -289,7 +289,7 @@ test('dashboard uses one month and provides chart data tables', async ({ page })
     await page.getByText('View envelope data table', { exact: true }).click();
     await expect(page.getByRole('table', { name: `Envelope balances for ${new Date(`${month}-01T00:00:00Z`).toLocaleString('en', { month: 'long', year: 'numeric', timeZone: 'UTC' })}` })).toBeVisible();
     await page.getByText('View cash flow data table', { exact: true }).click();
-    await expect(page.getByRole('table', { name: /Planned and spent net amounts/ })).toBeVisible();
+    await expect(page.getByRole('table', { name: /Budgeted and spent net amounts/ })).toBeVisible();
 
     const affordances = await page.locator('summary').evaluateAll((summaries) => {
         return summaries.map((summary) => getComputedStyle(summary, '::after').content);

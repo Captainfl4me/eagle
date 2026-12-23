@@ -13,6 +13,7 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\RateLimiter;
+use InvalidArgumentException;
 
 /**
  * Built-in MCP (Model Context Protocol) server.
@@ -38,6 +39,8 @@ class McpServer
         'create_budget',
         'update_budget_month',
         'create_transaction',
+        'create_planned_transaction',
+        'complete_planned_transaction',
         'update_transaction',
         'delete_transaction',
         'create_reallocation',
@@ -54,6 +57,7 @@ class McpServer
     public function __construct(
         private BudgetCalculator $calculator,
         private CategoryRuleService $categoryRules,
+        private PlannedTransactionMatcher $plannedTransactionMatcher,
     ) {}
 
     /**
@@ -83,10 +87,10 @@ class McpServer
                     'version' => config('app.version', '1.0.0'),
                 ],
                 'instructions' => 'Personal budget tools for the authenticated Eagle user. '
-                    .'Read-only tokens can list budgets, computed realized amounts, transactions, reallocations, '
-                    .'bank account status and category rules. Full-control tokens can also manage budgets, '
-                    .'transactions, reallocations and category rules, and sync, rename or delete existing bank accounts. '
-                    .'Bank credentials are never accepted or returned.',
+                    .'Read-only tokens can list budgets, computed realized amounts, transactions, planned transactions '
+                    .'with match suggestions, reallocations, bank account status and category rules. Full-control tokens '
+                    .'can also manage budgets, transactions, planned transactions, reallocations and category rules, '
+                    .'and sync, rename or delete existing bank accounts. Bank credentials are never accepted or returned.',
             ]),
             'ping' => $this->result($id, new \stdClass),
             'tools/list' => $this->result($id, ['tools' => $this->toolDefinitions()]),
@@ -146,12 +150,15 @@ class McpServer
             'list_budgets' => $this->listBudgets($user),
             'get_budget' => $this->getBudget($user, $args),
             'list_transactions' => $this->listTransactions($user, $args),
+            'list_planned_transactions' => $this->listPlannedTransactions($user, $args),
             'list_reallocations' => $this->listReallocations($user, $args),
             'list_bank_accounts' => $this->listBankAccounts($user),
             'list_category_rules' => $this->listCategoryRules($user),
             'create_budget' => $this->createBudget($user, $args),
             'update_budget_month' => $this->updateBudgetMonth($user, $args),
             'create_transaction' => $this->createTransaction($user, $args),
+            'create_planned_transaction' => $this->createPlannedTransaction($user, $args),
+            'complete_planned_transaction' => $this->completePlannedTransaction($user, $args),
             'update_transaction' => $this->updateTransaction($user, $args),
             'delete_transaction' => $this->deleteTransaction($user, $args),
             'create_reallocation' => $this->createReallocation($user, $args),
@@ -272,6 +279,50 @@ class McpServer
         ];
     }
 
+    private function listPlannedTransactions(User $user, array $args): array
+    {
+        $status = $args['status'] ?? 'all';
+        if (! is_string($status) || ! in_array($status, ['all', 'pending', 'completed'], true)) {
+            throw new McpToolException("Argument 'status' must be one of: all, pending, completed.");
+        }
+
+        $type = $args['type'] ?? 'all';
+        if (! is_string($type) || ! in_array($type, ['all', Transaction::TYPE_DEBIT, Transaction::TYPE_CREDIT, Transaction::TYPE_REFUND], true)) {
+            throw new McpToolException("Argument 'type' must be one of: all, debit, credit, refund.");
+        }
+
+        $query = $this->ownPlannedTransactionsQuery($user)->with([
+            'budget',
+            'bankAccount',
+            'matchedTransaction.budget',
+            'matchedTransaction.bankAccount',
+        ]);
+
+        if ($status !== 'all') {
+            $query->where('status', $status);
+        }
+        if ($type !== 'all') {
+            $query->where('transaction_type', $type);
+        }
+        if (array_key_exists('budget_id', $args)) {
+            $query->where('budget_id', $this->ownBudget($user, $args, 'budget_id')->id);
+        }
+
+        $transactions = $query
+            ->orderByRaw('CASE WHEN status = ? THEN 0 ELSE 1 END', [Transaction::STATUS_PENDING])
+            ->orderBy('planned_date')
+            ->orderBy('id')
+            ->get()
+            ->map(fn (Transaction $transaction) => $this->serializePlannedTransaction($transaction, $user))
+            ->values()
+            ->all();
+
+        return [
+            'total' => count($transactions),
+            'planned_transactions' => $transactions,
+        ];
+    }
+
     private function listReallocations(User $user, array $args): array
     {
         $query = Reallocation::query()->where(function ($q) use ($user) {
@@ -347,6 +398,23 @@ class McpServer
             'bank_account_name' => $transaction->bankAccount?->name,
             'synced' => $transaction->bank_account_id !== null,
         ];
+    }
+
+    private function serializePlannedTransaction(Transaction $transaction, User $user): array
+    {
+        $data = $this->serializeTransaction($transaction);
+        $data['overdue'] = $this->plannedTransactionMatcher->isOverduePending($transaction);
+        $data['matched_transaction_id'] = $transaction->matched_transaction_id;
+        $data['matched_transaction'] = $transaction->matchedTransaction
+            ? $this->serializeTransaction($transaction->matchedTransaction)
+            : null;
+        $data['matching_transactions'] = $this->plannedTransactionMatcher
+            ->suggestionsFor($transaction, $user->id)
+            ->map(fn (Transaction $match) => $this->serializeTransaction($match))
+            ->values()
+            ->all();
+
+        return $data;
     }
 
     private function serializeBankAccount(BankAccount $account): array
@@ -444,6 +512,80 @@ class McpServer
         ]);
 
         return $this->serializeTransaction($transaction);
+    }
+
+    private function createPlannedTransaction(User $user, array $args): array
+    {
+        $budget = $this->ownBudget($user, $args, 'budget_id');
+        $plannedDate = $this->requireDate($args, 'planned_date');
+        $amount = $this->requireAmount($args, 'amount', 0.01);
+        $type = $args['transaction_type'] ?? null;
+        if (! is_string($type) || ! in_array($type, [Transaction::TYPE_DEBIT, Transaction::TYPE_CREDIT, Transaction::TYPE_REFUND], true)) {
+            throw new McpToolException("Argument 'transaction_type' must be one of: debit, credit, refund.");
+        }
+        $description = array_key_exists('description', $args) && $args['description'] !== null
+            ? $this->requireString($args, 'description')
+            : null;
+
+        $transaction = Transaction::create([
+            'budget_id' => $budget->id,
+            'date' => $plannedDate->format('Y-m-d'),
+            'planned_date' => $plannedDate->format('Y-m-d'),
+            'actual_date' => null,
+            'amount' => $amount,
+            'description' => $description,
+            'transaction_type' => $type,
+            'is_credit' => $type !== Transaction::TYPE_DEBIT,
+            'status' => Transaction::STATUS_PENDING,
+        ]);
+
+        return $this->serializePlannedTransaction($transaction->load([
+            'budget',
+            'bankAccount',
+            'matchedTransaction.budget',
+            'matchedTransaction.bankAccount',
+        ]), $user);
+    }
+
+    private function completePlannedTransaction(User $user, array $args): array
+    {
+        $transaction = $this->ownPlannedTransaction($user, $args);
+        if ($transaction->status !== Transaction::STATUS_PENDING) {
+            throw new McpToolException('Only a pending planned transaction can be completed.');
+        }
+
+        $hasActualDate = array_key_exists('actual_date', $args) && $args['actual_date'] !== null;
+        $hasMatchedTransaction = array_key_exists('matched_transaction_id', $args) && $args['matched_transaction_id'] !== null;
+        if ($hasActualDate === $hasMatchedTransaction) {
+            throw new McpToolException("Provide exactly one of 'actual_date' or 'matched_transaction_id'.");
+        }
+
+        if ($hasMatchedTransaction) {
+            try {
+                $transaction = $this->plannedTransactionMatcher->matchTransaction(
+                    $transaction,
+                    $this->requireId($args, 'matched_transaction_id'),
+                    $user->id
+                );
+            } catch (InvalidArgumentException $e) {
+                throw new McpToolException($e->getMessage());
+            }
+        } else {
+            $actualDate = $this->requireDate($args, 'actual_date');
+            $transaction->update([
+                'status' => Transaction::STATUS_COMPLETED,
+                'actual_date' => $actualDate->format('Y-m-d'),
+                'date' => $actualDate->format('Y-m-d'),
+                'matched_transaction_id' => null,
+            ]);
+        }
+
+        return $this->serializePlannedTransaction($transaction->load([
+            'budget',
+            'bankAccount',
+            'matchedTransaction.budget',
+            'matchedTransaction.bankAccount',
+        ]), $user);
     }
 
     private function updateTransaction(User $user, array $args): array
@@ -658,6 +800,23 @@ class McpServer
         });
     }
 
+    private function ownPlannedTransactionsQuery(User $user)
+    {
+        return Transaction::planned()->whereHas('budget', fn ($budget) => $budget->where('user_id', $user->id));
+    }
+
+    private function ownPlannedTransaction(User $user, array $args): Transaction
+    {
+        $id = $this->requireId($args, 'transaction_id');
+        $transaction = $this->ownPlannedTransactionsQuery($user)->find($id);
+
+        if (! $transaction) {
+            throw new McpToolException("Planned transaction {$id} not found.");
+        }
+
+        return $transaction;
+    }
+
     private function ownTransaction(User $user, array $args): Transaction
     {
         $id = $this->requireId($args, 'transaction_id');
@@ -864,6 +1023,19 @@ class McpServer
                 ],
             ],
             [
+                'name' => 'list_planned_transactions',
+                'description' => 'List planned transactions with status, planning metadata, matched actual transactions, and suggestions for overdue pending rows. Suggestions include manual and bank-synced transactions with the same amount, category and direction, dated on or after the planned date.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'status' => ['type' => 'string', 'enum' => ['all', 'pending', 'completed'], 'description' => 'Filter by status (defaults to all)'],
+                        'type' => ['type' => 'string', 'enum' => ['all', 'debit', 'credit', 'refund'], 'description' => 'Filter by movement type (defaults to all)'],
+                        'budget_id' => $budgetId,
+                    ],
+                    'required' => [],
+                ],
+            ],
+            [
                 'name' => 'list_reallocations',
                 'description' => 'List reallocations (borrowing between your budgets), optionally filtered to one budget.',
                 'inputSchema' => [
@@ -921,6 +1093,34 @@ class McpServer
                         'is_credit' => ['type' => 'boolean', 'description' => 'True for a credit/refund, false for a debit (default)'],
                     ],
                     'required' => ['budget_id', 'date', 'amount'],
+                ],
+            ],
+            [
+                'name' => 'create_planned_transaction',
+                'description' => 'Create a pending planned debit, credit, or refund. It stays out of realized totals until completed. Requires a full-control token.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'budget_id' => $budgetId,
+                        'planned_date' => ['type' => 'string', 'pattern' => '^\d{4}-\d{2}-\d{2}$', 'description' => 'Expected date in YYYY-MM-DD format'],
+                        'amount' => ['type' => 'number', 'exclusiveMinimum' => 0],
+                        'transaction_type' => ['type' => 'string', 'enum' => ['debit', 'credit', 'refund']],
+                        'description' => ['type' => ['string', 'null'], 'maxLength' => 255],
+                    ],
+                    'required' => ['budget_id', 'planned_date', 'amount', 'transaction_type'],
+                ],
+            ],
+            [
+                'name' => 'complete_planned_transaction',
+                'description' => 'Complete a pending planned transaction with exactly one of an actual date or an available matching actual transaction ID. Matching is allowed for overdue plans and prevents double counting. Requires a full-control token.',
+                'inputSchema' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'transaction_id' => ['type' => 'integer', 'description' => 'ID of one of your planned transactions'],
+                        'actual_date' => ['type' => 'string', 'pattern' => '^\d{4}-\d{2}-\d{2}$', 'description' => 'Actual date in YYYY-MM-DD format; cannot be combined with matched_transaction_id'],
+                        'matched_transaction_id' => ['type' => 'integer', 'description' => 'ID of a suggested actual transaction; cannot be combined with actual_date'],
+                    ],
+                    'required' => ['transaction_id'],
                 ],
             ],
             [

@@ -94,7 +94,8 @@ realized(month) = Σ(completed debits) − Σ(completed credits)
 
 - **Debits** (`is_credit = false`) count **positively** (money spent).
 - **Credits** (`is_credit = true`, refunds/income) count **negatively** (money coming back).
-- Pending planned movements are excluded until the user confirms them. Confirmation synchronizes `date` with `actual_date`, so the movement is realized in the actual month, not merely the planned month.
+- Pending planned movements are excluded until the user confirms them. Manual confirmation synchronizes `date` with `actual_date`, so the movement is realized in the actual month, not merely the planned month.
+- A planned row matched to an existing actual transaction is also excluded through `matched_transaction_id`; the linked actual row remains in the calculation, preventing double counting.
 - Months without completed transactions have a realized amount of `0`.
 
 Implemented in `BudgetCalculator::realizedByMonth()` — returns a map `Y-m => float`.
@@ -202,6 +203,7 @@ Unique constraint: `unique(recipient_budget_id, source_budget_id, month)`.
 | `date` | date | Effective activity date: `actual_date` for confirmed plans, `planned_date` while pending, or the ordinary transaction date |
 | `planned_date` | date nullable | Expected date; non-null identifies a planned movement |
 | `actual_date` | date nullable | Date the money actually moved; null while pending |
+| `matched_transaction_id` | FK → transactions.id nullable, unique | Actual transaction linked to a matched plan; cascade deletes the plan if the actual row is deleted |
 | `status` | string | `pending` or `completed` (default for ordinary/synced rows) |
 | `transaction_type` | string | `debit`, `credit`, or `refund` |
 | `amount` | decimal(15,2) | Always **> 0** (absolute value) |
@@ -209,7 +211,7 @@ Unique constraint: `unique(recipient_budget_id, source_budget_id, month)`.
 | `description` | string(255) nullable | |
 | `created_at`, `updated_at` | timestamp | |
 
-Unique constraint: `unique(bank_account_id, external_id)` — prevents duplicate imports.
+Unique constraints: `unique(bank_account_id, external_id)` prevents duplicate imports; `unique(matched_transaction_id)` allows one actual transaction to be linked to at most one plan (multiple `NULL` values remain allowed).
 
 ### Business rules
 
@@ -219,8 +221,11 @@ Unique constraint: `unique(bank_account_id, external_id)` — prevents duplicate
 - **Date is immutable** on the ordinary monthly form (like reallocation months). Amount, description, budget, and `is_credit` can be edited. The dedicated planning form can change a planned movement's expected date and, once confirmed, its actual date.
 - Ordinary manual, bank-synced, and MCP-created transactions default to `status = completed`, `planned_date = null`, and `actual_date = date`. Their type is derived from `is_credit` unless explicitly supplied.
 - A planned movement starts as `pending`: `date = planned_date`, `actual_date = null`, and it is excluded from monthly activity, MCP transaction reads, and realized calculations.
-- Confirming a planned movement sets `status = completed`, stores the user-supplied `actual_date`, and synchronizes `date` to that actual date. The same database row then appears in monthly activity and realized calculations once; no second transaction is created.
-- Reopening a confirmed movement restores `status = pending`, clears `actual_date`, restores `date = planned_date`, and removes it from realized calculations.
+- Manually confirming a planned movement sets `status = completed`, stores the user-supplied `actual_date`, and synchronizes `date` to that actual date. The same database row then appears in monthly activity and realized calculations once; no second transaction is created.
+- For an overdue pending plan, `PlannedTransactionMatcher` suggests ordinary completed actual transactions from **both manual entry and bank sync**. Candidates must have the same `budget_id`, exact decimal `amount`, and `is_credit` direction, have `date >= planned_date`, have no `planned_date` of their own, and not already be linked to another plan. Bank sync does not close plans automatically; newly imported rows become suggestions on the next planning-page or MCP read once they satisfy these rules.
+- Matching sets the plan to `completed`, copies the actual row's date into `actual_date` and `date`, and stores `matched_transaction_id`. The actual row is unchanged. The completed scope excludes rows with a non-null `matched_transaction_id`, so monthly activity, MCP ordinary transaction reads, and realized calculations include the actual operation only once.
+- Reopening an unmatched confirmed movement restores `status = pending`, clears `actual_date`, restores `date = planned_date`, and removes it from realized calculations. Reopening a matched plan also clears `matched_transaction_id` but keeps the independent actual row in activity; the actual row becomes available as a suggestion again.
+- Deleting a matched plan keeps the actual transaction. Deleting the actual transaction cascades to its linked plan. Editing a matched plan keeps its actual date synchronized with the linked actual row.
 - `debit` movements have a negative signed tracking amount; `credit` and `refund` movements have a positive one. For budget realized spending, the existing convention remains debits positive and credits/refunds negative.
 - A transaction's budget must belong to the authenticated user.
 - Deleting a budget cascades to its transactions (manual **and** synced ones categorized into it). Deleting a bank account **keeps** its synced transactions in the database and sets their `bank_account_id` to `null` (`nullOnDelete`). Categorized transactions remain visible via their budget; uncategorized ones are no longer matched by owner-scoped queries (they stay in the database but disappear from the UI).
@@ -233,15 +238,15 @@ Unique constraint: `unique(bank_account_id, external_id)` — prevents duplicate
 - Shows the month **net total**: `Σ(credits) − Σ(debits)`.
 - Rows use read mode by default and disclose editing on demand (progressive disclosure).
 - Synced transactions carry a "synced" badge.
-- Only completed rows are listed. A confirmed planned row carries a "confirmed plan" link back to the planning page; pending rows never appear here.
+- Only completed rows that represent actual activity are listed. A manually confirmed planned row carries a "confirmed plan" link back to the planning page; pending rows and plans linked to an existing actual row never appear here. An actual row linked to a plan carries a "linked plan" badge.
 
 ### Planned transaction page (`/planned-transactions`)
 
 - The creation form offers **Debit**, **Credit**, and **Refund** radio cards, an optional description, a positive amount, an expected date (tomorrow by default), and one of the user's budgets.
-- Pending and confirmed movements are separated into **Needs confirmation** and **Confirmed movements** sections. Overdue pending rows are explicitly labelled.
+- Pending and confirmed movements are separated into **Needs confirmation** and **Confirmed movements** sections. Overdue pending rows are explicitly labelled and show available manual and bank-synced match suggestions beneath them.
 - Summary cards show counts and signed net amounts for the current filtered view. Debits are negative; credits and refunds are positive.
 - Status, type, and budget filters are preserved after create, edit, confirm, reopen, and delete actions.
-- Confirmation is a progressive-disclosure form with an actual date defaulting to today. Editing is also disclosed rather than showing every form at once.
+- Manual confirmation is a progressive-disclosure form with an actual date defaulting to today. Each suggestion is a button showing the actual transaction's description, date, category, amount, and manual/synced origin; clicking it closes the plan with that row. A confirmed matched plan links back to the actual row and explains that it is counted once. Editing is also disclosed rather than showing every form at once.
 - Validation errors stay beside the relevant field, preserve entered values, identify the invalid control with `aria-invalid`/`aria-describedby`, and reopen only the relevant edit/confirmation disclosure.
 - Every query and mutation is scoped to the authenticated user's budgets. Foreign transaction and budget IDs return 404 or a validation error as appropriate.
 
@@ -333,6 +338,8 @@ Credentials are stored **encrypted** (`encrypted:array` cast) and never put on t
 5. **Progress**: the job updates `sync_result` with a live counter ("12 operations checked · 3 new"), at most once per second. The profile page polls `GET /bank-accounts/statuses` every 2s.
 6. **Completion**: on success, `last_synced_at` is set, `last_sync_failed` is cleared, and the claim is released. On failure, `sync_status='failed'`, the error message is stored (credentials redacted), and `last_sync_failed` stays `true`.
 
+Synchronization never confirms a planned movement by itself. Imported transactions are evaluated by `PlannedTransactionMatcher` when suggestions are read, alongside manual transactions; categorization rules or manual categorization must give them the same budget as the plan before they can match.
+
 ### Early stopping & operation cap
 
 - **`WOOB_KNOWN_STREAK`** (default 10): stop after N consecutive known/old operations. New operations reset the streak; invalid operations also reset it. `0` disables early stopping. Assumes newest-first history.
@@ -387,14 +394,14 @@ The dashboard (`/`) shows a summary for one explicitly selected month (`?month=Y
 
 ## 9. MCP Server
 
-MCP transaction reads use the same completed-only scope as the web monthly list. Pending planned movements are hidden; confirmed planned movements include `status`, `transaction_type`, `planned_date`, and `actual_date` in their serialized representation. Ordinary MCP creation remains an immediate completed debit/credit; planning and confirmation are web workflows.
+MCP ordinary transaction reads use the same actual-activity scope as the web monthly list. Pending plans and plans linked to an existing actual transaction are hidden from that list. The dedicated `list_planned_transactions` tool exposes pending and confirmed plans, planning metadata, matched actual transactions, and suggestions for overdue rows. `create_planned_transaction` and `complete_planned_transaction` support the full planning workflow; completion accepts either an actual date or a suggested actual transaction ID.
 
 A built-in [Model Context Protocol](https://modelcontextprotocol.io) server at `POST /mcp` lets each user connect an AI agent to their account. See **[MCP.md](MCP.md)** for the full tool reference.
 
 Key facts:
 - Stateless JSON-RPC 2.0 over Streamable HTTP transport (`application/json` responses, notifications get 202).
 - Per-user bearer tokens (`Authorization: Bearer eagle_...`), stored hashed (SHA-256) in the `mcp_tokens` table.
-- Two scopes: **read-only** (6 read tools) and **full control** (14 additional write tools).
+- Two scopes: **read-only** (7 read tools) and **full control** (16 additional write tools).
 - Rate-limited: 60 req/min per token+IP, hard cap 120 req/min per IP. Bank sync tools: 10 req/min per user+IP.
 - CSRF-exempt (MCP clients authenticate with the bearer token, not the browser session).
 - All tools are scoped to the token owner's data. Bank credentials are never accepted or returned.

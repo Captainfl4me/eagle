@@ -6,6 +6,9 @@
     $actualDate = $transaction->actual_date ?? $transaction->date;
     $editOpen = $errors->hasBag('updatePlannedTransaction') && old('transaction_id') == $transaction->id;
     $completeOpen = $errors->hasBag('completePlannedTransaction') && old('transaction_id') == $transaction->id;
+    $matchError = $errors->hasBag('matchPlannedTransaction') && old('transaction_id') == $transaction->id;
+    $matchingTransactions = $matchingTransactions ?? collect();
+    $matchedActual = $transaction->matchedTransaction;
 @endphp
 
 <li class="card" data-transaction-id="{{ $transaction->id }}">
@@ -33,13 +36,55 @@
                 @endif
             </dl>
             @if ($isOverdue)
-                <p class="mt-2 font-medium text-danger">The planned date has passed. Confirm the movement or edit its date.</p>
+                <p class="mt-2 font-medium text-danger">The planned date has passed. Choose a suggested match below or confirm the movement manually.</p>
             @endif
         </div>
         <p class="shrink-0 text-xl {{ $amount < 0 ? 'amount-negative' : ($amount > 0 ? 'amount-positive' : '') }}">
             <span class="sr-only">Signed amount: </span>{{ \App\Support\Money::format($amount, true) }}
         </p>
     </div>
+
+    @if ($isPending && $matchError)
+        <p class="mt-4 rounded-lg border border-danger/30 bg-danger/5 p-3 text-sm text-danger" role="alert">{{ $errors->getBag('matchPlannedTransaction')->first('matched_transaction_id') }}</p>
+    @endif
+
+    @if (! $isPending && $matchedActual)
+        <div class="mt-4 rounded-lg border border-success/30 bg-success/5 p-3 text-sm">
+            <p class="font-medium text-success">Matched actual transaction</p>
+            <a href="{{ route('transactions.index', ['month' => $matchedActual->date->format('Y-m')]).'#transaction-'.$matchedActual->id }}" class="link mt-1 inline-block break-words font-medium">
+                {{ $matchedActual->description ?: 'Actual transaction #'.$matchedActual->id }} · {{ $matchedActual->date->format('M j, Y') }}
+            </a>
+            <p class="help">The linked actual transaction is included in monthly activity and realized totals once.</p>
+        </div>
+    @endif
+
+    @if ($isOverdue)
+        <section class="mt-4 rounded-lg border border-primary/30 bg-primary/5 p-3" aria-labelledby="matches-{{ $transaction->id }}-title">
+            <h5 id="matches-{{ $transaction->id }}-title" class="font-semibold">Suggested matches</h5>
+            <p class="help">Actual transactions with the same amount, category and direction, dated on or after the planned date. Both manual and bank-synced transactions are included.</p>
+            @if ($matchingTransactions->isNotEmpty())
+                <ul class="mt-3 space-y-2">
+                    @foreach ($matchingTransactions as $match)
+                        <li>
+                            <form method="POST" action="{{ route('planned-transactions.match', $transaction->id) }}">
+                                @csrf
+                                <input type="hidden" name="transaction_id" value="{{ $transaction->id }}">
+                                <input type="hidden" name="matched_transaction_id" value="{{ $match->id }}">
+                                @include('planned-transactions._filter-inputs')
+                                <button type="submit" class="flex w-full flex-col gap-1 rounded-lg border border-line bg-surface-alt p-3 text-left hover:border-primary" aria-label="Close with transaction: {{ $match->description ?: 'transaction #'.$match->id }}, {{ $match->date->format('Y-m-d') }}">
+                                    <span class="break-words font-medium">{{ $match->description ?: 'Actual transaction #'.$match->id }}</span>
+                                    <span class="text-sm text-muted">{{ $match->date->format('M j, Y') }} · {{ $match->budget?->name ?? 'Uncategorized' }} · {{ $match->bank_account_id ? 'Synced' : 'Manual' }} · {{ \App\Support\Money::format($match->is_credit ? (float) $match->amount : -(float) $match->amount, true) }}</span>
+                                    <span class="text-sm font-medium text-primary">Close the planned transaction with this actual transaction</span>
+                                </button>
+                            </form>
+                        </li>
+                    @endforeach
+                </ul>
+            @else
+                <p class="mt-3 text-sm text-muted">No available actual transaction matches these criteria yet.</p>
+            @endif
+        </section>
+    @endif
 
     <div class="mt-4 border-t border-line pt-4">
         <div class="flex flex-wrap items-start gap-2">
@@ -62,7 +107,7 @@
                     </form>
                 </details>
             @else
-                <form method="POST" action="{{ route('planned-transactions.reopen', $transaction->id) }}" data-confirm="Move this movement back to pending? It will be removed from realized totals.">
+                <form method="POST" action="{{ route('planned-transactions.reopen', $transaction->id) }}" data-confirm="{{ $matchedActual ? 'Move this movement back to pending? The matched actual transaction will remain in your activity.' : 'Move this movement back to pending? It will be removed from realized totals.' }}">
                     @csrf
                     @include('planned-transactions._filter-inputs')
                     <button type="submit" class="btn-secondary">Move back to pending</button>
@@ -76,7 +121,7 @@
                 </div>
             </details>
 
-            <form method="POST" action="{{ route('planned-transactions.destroy', $transaction->id) }}" data-confirm="{{ $isPending ? 'Delete this planned movement? This cannot be undone.' : 'Delete this confirmed movement and remove it from realized totals? This cannot be undone.' }}">
+            <form method="POST" action="{{ route('planned-transactions.destroy', $transaction->id) }}" data-confirm="{{ $matchedActual ? 'Delete this planned movement? The matched actual transaction will be kept.' : ($isPending ? 'Delete this planned movement? This cannot be undone.' : 'Delete this confirmed movement and remove it from realized totals? This cannot be undone.') }}">
                 @csrf
                 @method('DELETE')
                 @include('planned-transactions._filter-inputs')

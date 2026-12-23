@@ -14,6 +14,7 @@ Eagle ships a built-in [Model Context Protocol](https://modelcontextprotocol.io)
   - [list_budgets](#list_budgets)
   - [get_budget](#get_budget)
   - [list_transactions](#list_transactions)
+  - [list_planned_transactions](#list_planned_transactions)
   - [list_reallocations](#list_reallocations)
   - [list_bank_accounts](#list_bank_accounts)
   - [list_category_rules](#list_category_rules)
@@ -21,6 +22,8 @@ Eagle ships a built-in [Model Context Protocol](https://modelcontextprotocol.io)
   - [create_budget](#create_budget)
   - [update_budget_month](#update_budget_month)
   - [create_transaction](#create_transaction)
+  - [create_planned_transaction](#create_planned_transaction)
+  - [complete_planned_transaction](#complete_planned_transaction)
   - [update_transaction](#update_transaction)
   - [delete_transaction](#delete_transaction)
   - [create_reallocation](#create_reallocation)
@@ -44,8 +47,8 @@ On the **Profile** page (`/profile`), create an MCP token with a name and a perm
 
 | Scope | What the agent can do |
 |-------|----------------------|
-| **Read-only** (`read`) | List budgets, transactions, reallocations, bank accounts, category rules. Cannot modify anything. |
-| **Full control** (`full`) | Everything read-only can do, plus create/edit/delete budgets, transactions, reallocations, category rules, and sync/rename/delete bank accounts. |
+| **Read-only** (`read`) | List budgets, transactions, planned transactions and match suggestions, reallocations, bank accounts, category rules. Cannot modify anything. |
+| **Full control** (`full`) | Everything read-only can do, plus create/edit/delete budgets, transactions, reallocations, category rules, create/complete planned transactions, and sync/rename/delete bank accounts. |
 
 The plain-text token (format: `eagle_<48 random chars>`) is shown **exactly once** at creation. It is stored as a SHA-256 hash and can never be displayed again. You can change a token's scope or revoke it at any time on the same page.
 
@@ -264,7 +267,7 @@ Get full details of one budget: monthly budgeted/realized amounts with the runni
 
 ### `list_transactions`
 
-List one month of completed manual, bank-synced, and confirmed planned transactions, with optional filters. Pending planned movements are excluded.
+List one month of completed manual, bank-synced, and manually confirmed planned transactions, with optional filters. Pending planned movements and plans linked to an existing matched actual transaction are excluded so actual activity is never duplicated.
 
 **Inputs**:
 | Field | Type | Required | Description |
@@ -315,10 +318,67 @@ List one month of completed manual, bank-synced, and confirmed planned transacti
 
 **Notes**:
 - Transactions are ordered by date descending, then id descending.
-- Pending planned movements are not returned and cannot be updated or deleted through the ordinary transaction tools. Manage them on `/planned-transactions`.
-- Confirmed planned movements are returned in their actual month with their planning metadata. Their status and dates are managed on the web planning page.
+- Pending planned movements are not returned and cannot be updated or deleted through the ordinary transaction tools. Use `list_planned_transactions`, `create_planned_transaction`, and `complete_planned_transaction`, or manage them on `/planned-transactions`.
+- Manually confirmed planned movements are returned in their actual month with their planning metadata. Plans matched to an existing actual row are represented by that actual row only; use `list_planned_transactions` to inspect the link and planning metadata.
 - Use `uncategorized: true` to find transactions that need categorization.
 - The `total` is the net cash flow for the month — negative means more spent than received.
+
+---
+
+### `list_planned_transactions`
+
+List pending and confirmed planned transactions, including overdue match suggestions and linked actual transactions.
+
+**Inputs**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `status` | string | ❌ | `all`, `pending`, or `completed` (default: `all`) |
+| `type` | string | ❌ | `all`, `debit`, `credit`, or `refund` (default: `all`) |
+| `budget_id` | int | ❌ | Only plans categorized into this owned budget |
+
+**Abbreviated output** (transaction objects also include every field documented for `list_transactions`):
+```json
+{
+  "total": 1,
+  "planned_transactions": [
+    {
+      "id": 42,
+      "status": "pending",
+      "transaction_type": "debit",
+      "planned_date": "2025-06-10",
+      "actual_date": null,
+      "overdue": true,
+      "matched_transaction_id": null,
+      "matched_transaction": null,
+      "matching_transactions": [
+        {
+          "id": 81,
+          "description": "Actual rent",
+          "date": "2025-06-12",
+          "synced": false
+        }
+      ]
+    }
+  ]
+}
+```
+
+Planned items otherwise use the same transaction fields as `list_transactions`. Actual items in `matched_transaction` and `matching_transactions` use that same serialization.
+
+| Additional field | Type | Description |
+|-------|------|-------------|
+| `overdue` | bool | `true` only for a pending plan whose planned date is before today |
+| `matched_transaction_id` | int \| null | Actual transaction linked to this plan |
+| `matched_transaction` | object \| null | Serialized linked actual transaction |
+| `matching_transactions` | array | Available suggestions; empty unless the plan is overdue and pending |
+
+**Matching rules**:
+- Both manual and bank-synced actual transactions are considered; no bank connection is required.
+- The actual row must have the same budget/category, exact amount, and credit/debit direction (`is_credit`).
+- Its date must be on or after the planned date.
+- Ordinary actual rows only: rows with their own `planned_date` are not candidates.
+- An actual row already linked to another plan is unavailable. Suggestions are ordered by actual date, then ID.
+- Suggestions are computed at read time, so newly created or synchronized transactions appear without an automatic closure.
 
 ---
 
@@ -494,8 +554,52 @@ Record a debit or credit categorized against one of your budgets.
 **Notes**:
 - `amount` is always positive; use `is_credit` to indicate direction.
 - The transaction is created as an ordinary `completed` row with `planned_date = null` and `actual_date = date`; it immediately affects the budget's realized amount and envelope.
-- Its `transaction_type` is `credit` when `is_credit` is true, otherwise `debit`. Future-dated planning and the distinct `refund` type are managed on `/planned-transactions`.
+- Its `transaction_type` is `credit` when `is_credit` is true, otherwise `debit`. Use `create_planned_transaction` for future-dated planning and the distinct `refund` type, or manage plans on `/planned-transactions`.
 - The date **cannot be changed** afterwards through MCP (immutable, like reallocation months).
+
+---
+
+### `create_planned_transaction`
+
+Create a pending planned debit, credit, or refund. It does not affect monthly activity or realized totals until completed.
+
+**Inputs**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `budget_id` | int | ✅ | Owned budget/category |
+| `planned_date` | string `Y-m-d` | ✅ | Expected movement date; past dates are allowed and become overdue |
+| `amount` | number | ✅ | Positive amount (> 0, max 9999999999999.99) |
+| `transaction_type` | string | ✅ | `debit`, `credit`, or `refund` |
+| `description` | string \| null | ❌ | Optional description (max 255 chars) |
+
+**Output**: the serialized planned transaction, using the shape documented for `list_planned_transactions`. New rows have `status = pending`, `actual_date = null`, `matched_transaction_id = null`, and `date = planned_date`.
+
+**Notes**:
+- Debits use `is_credit = false`; credits and refunds use `true`.
+- Creation never matches or closes the plan automatically. Read `list_planned_transactions` later to get current suggestions.
+
+---
+
+### `complete_planned_transaction`
+
+Complete a pending planned transaction either manually with an actual date or by linking an available matching actual transaction.
+
+**Inputs**:
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `transaction_id` | int | ✅ | ID of one of your pending planned transactions |
+| `actual_date` | string `Y-m-d` | ❌ | Manual actual date; mutually exclusive with `matched_transaction_id` |
+| `matched_transaction_id` | int | ❌ | Available suggested actual transaction ID; mutually exclusive with `actual_date` |
+
+Exactly one of `actual_date` and `matched_transaction_id` must be provided.
+
+**Output**: the completed serialized planned transaction.
+
+**Notes**:
+- Manual completion sets `status = completed`, stores `actual_date`, synchronizes `date`, and leaves `matched_transaction_id = null`. The plan row then appears once in ordinary transaction reads and realized totals.
+- Matching is allowed only for an overdue pending plan and enforces the same rules as `list_planned_transactions`. It copies the actual row's date and sets `matched_transaction_id`; the actual row is unchanged and remains the only activity row counted.
+- Invalid, foreign, already-linked, or non-matching actual IDs return a tool error and leave the plan pending.
+- Completing an already completed plan returns a tool error.
 
 ---
 
@@ -517,7 +621,7 @@ Update a transaction's amount, description, credit flag, or budget. Set `budget_
 **Notes**:
 - Provide at least one field to update, otherwise: `"Provide at least one field to update."`
 - Only the fields you pass are changed; others keep their current values.
-- Pending planned transaction IDs are not found by this tool. Confirmed planned rows can be edited, but their status and planned/actual dates remain managed on the web planning page.
+- Pending planned transaction IDs and plans linked to an existing actual row are not found by this tool. Manually confirmed planned rows can be edited, but their status and planned/actual dates remain managed through the planning workflow. The independent actual row linked to a plan can be edited here.
 - Changing `is_credit` synchronizes `transaction_type` to `credit` or `debit`; an unchanged refund keeps its distinct `refund` type.
 
 ---
@@ -537,7 +641,7 @@ Delete a transaction.
 ```
 
 **Notes**:
-- Deleting a completed transaction immediately changes the budget's realized amount and envelope. Pending planned rows are not accessible through this tool; delete them on `/planned-transactions`.
+- Deleting a completed transaction immediately changes the budget's realized amount and envelope. Pending planned rows and plans linked to an existing actual row are not accessible through this tool. Deleting an independent actual row that has a linked plan also deletes that plan through the foreign-key cascade; deleting only the plan on `/planned-transactions` keeps the actual row.
 
 ---
 
@@ -780,7 +884,8 @@ Common tool errors:
 | Error | Cause |
 |-------|-------|
 | `"Budget {id} not found."` | Invalid or foreign `budget_id` |
-| `"Transaction {id} not found."` | Invalid or foreign `transaction_id` |
+| `"Transaction {id} not found."` | Invalid or foreign `transaction_id` for ordinary transaction tools |
+| `"Planned transaction {id} not found."` | Invalid or foreign `transaction_id` for planned transaction tools |
 | `"Bank account {id} not found."` | Invalid or foreign `bank_account_id` |
 | `"Category rule {id} not found."` | Invalid or foreign `category_rule_id` |
 | `"Argument '{key}' must be ..."` | Validation failure on an input |
@@ -789,6 +894,9 @@ Common tool errors:
 | `"A reallocation from this source already exists for that month..."` | Duplicate reallocation |
 | `"Cannot reallocate within the same budget."` | Self-reallocation attempt |
 | `"A category rule with this pattern already exists."` | Duplicate pattern |
+| `"Provide exactly one of 'actual_date' or 'matched_transaction_id'."` | Planned completion input is missing or ambiguous |
+| `"Only a pending planned transaction can be completed."` | Planned completion transition is invalid |
+| `"The selected transaction is not an available match for this planned transaction."` | Match criteria, ownership, or availability check failed |
 | `"Too many bank sync attempts. Please retry later."` | Bank sync rate limit exceeded |
 | `"A sync is already in progress for this bank account..."` | Concurrent sync attempt |
 

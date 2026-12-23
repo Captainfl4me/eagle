@@ -67,8 +67,8 @@
     @if ($editing && $transaction->status === \App\Models\Transaction::STATUS_COMPLETED)
         <div>
             <label for="{{ $prefix }}-actual-date" class="label">Actual date</label>
-            <input type="date" name="actual_date" id="{{ $prefix }}-actual-date" value="{{ $fieldValue('actual_date', $transaction->actual_date?->format('Y-m-d') ?? $transaction->date->format('Y-m-d')) }}" required class="input" @if ($hasError('actual_date')) aria-describedby="{{ $prefix }}-actual-date-error" aria-invalid="true" @endif>
-            <p class="help">Used for the monthly activity and realized budget totals.</p>
+            <input type="date" name="actual_date" id="{{ $prefix }}-actual-date" value="{{ $fieldValue('actual_date', $transaction->actual_date?->format('Y-m-d') ?? $transaction->date->format('Y-m-d')) }}" required class="input" @if ($transaction->matched_transaction_id !== null) readonly aria-readonly="true" @endif @if ($hasError('actual_date')) aria-describedby="{{ $prefix }}-actual-date-error" aria-invalid="true" @endif>
+            <p class="help">{{ $transaction->matched_transaction_id !== null ? 'This date comes from the matched actual transaction.' : 'Used for the monthly activity and realized budget totals.' }}</p>
             @if ($isOldForm)
                 @include('partials.field-error', ['field' => 'actual_date', 'bag' => $bag, 'id' => $prefix.'-actual-date-error'])
             @endif

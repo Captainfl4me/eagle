@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\BankAccount;
 use App\Models\Budget;
 use App\Models\BudgetMonth;
 use App\Models\Transaction;
@@ -260,6 +261,7 @@ class PlannedTransactionTest extends TestCase
         $this->get(route('planned-transactions.index'))->assertDontSee('50.00');
         $this->patch(route('planned-transactions.update', $transaction->id), $this->validData())->assertNotFound();
         $this->post(route('planned-transactions.complete', $transaction->id), ['actual_date' => '2027-01-16'])->assertNotFound();
+        $this->post(route('planned-transactions.match', $transaction->id), ['matched_transaction_id' => $transaction->id])->assertNotFound();
         $this->post(route('planned-transactions.reopen', $transaction->id))->assertNotFound();
         $this->delete(route('planned-transactions.destroy', $transaction->id))->assertNotFound();
     }
@@ -343,6 +345,179 @@ class PlannedTransactionTest extends TestCase
         $this->assertSame(Transaction::TYPE_DEBIT, $credit->transaction_type);
     }
 
+    public function test_overdue_plan_suggests_only_matching_manual_and_synced_transactions(): void
+    {
+        $this->createPlannedTransaction([
+            'date' => '2026-12-20',
+            'planned_date' => '2026-12-20',
+            'description' => 'Overdue planned movement',
+        ]);
+        $account = BankAccount::factory()->create(['user_id' => $this->user->id]);
+        $otherBudget = Budget::factory()->create(['user_id' => $this->user->id]);
+
+        $this->createActualTransaction(['description' => 'Manual match', 'date' => '2026-12-20']);
+        $this->createActualTransaction([
+            'description' => 'Synced match',
+            'date' => '2026-12-21',
+            'bank_account_id' => $account->id,
+            'external_id' => 'synced-match',
+        ]);
+        $this->createActualTransaction(['description' => 'Before planned date', 'date' => '2026-12-19']);
+        $this->createActualTransaction(['description' => 'Different amount', 'amount' => 200]);
+        $this->createActualTransaction(['description' => 'Different category', 'budget_id' => $otherBudget->id]);
+        $this->createActualTransaction(['description' => 'Different direction', 'is_credit' => true]);
+
+        $this->get(route('planned-transactions.index'))
+            ->assertOk()
+            ->assertSee('Suggested matches')
+            ->assertSee('Manual match')
+            ->assertSee('Synced match')
+            ->assertSee('Manual')
+            ->assertSee('Synced')
+            ->assertDontSee('Before planned date')
+            ->assertDontSee('Different amount')
+            ->assertDontSee('Different category')
+            ->assertDontSee('Different direction');
+    }
+
+    public function test_future_plan_does_not_show_match_suggestions(): void
+    {
+        $this->createPlannedTransaction();
+        $this->createActualTransaction(['date' => '2027-01-15', 'description' => 'Future actual match']);
+
+        $this->get(route('planned-transactions.index'))
+            ->assertOk()
+            ->assertDontSee('Suggested matches')
+            ->assertDontSee('Future actual match');
+    }
+
+    public function test_user_can_match_an_overdue_plan_without_double_counting_the_actual_transaction(): void
+    {
+        $planned = $this->createPlannedTransaction([
+            'date' => '2026-12-20',
+            'planned_date' => '2026-12-20',
+        ]);
+        $actual = $this->createActualTransaction([
+            'date' => '2026-12-22',
+            'description' => 'Actual matched movement',
+        ]);
+
+        $this->assertSame(125.5, $this->realized('2026-12-01'));
+
+        $this->post(route('planned-transactions.match', $planned->id), [
+            'transaction_id' => $planned->id,
+            'matched_transaction_id' => $actual->id,
+        ])->assertRedirect(route('planned-transactions.index'));
+
+        $planned->refresh();
+        $this->assertSame(Transaction::STATUS_COMPLETED, $planned->status);
+        $this->assertSame($actual->id, $planned->matched_transaction_id);
+        $this->assertSame('2026-12-22', $planned->actual_date->format('Y-m-d'));
+        $this->assertSame('2026-12-22', $planned->date->format('Y-m-d'));
+        $this->assertNull($actual->fresh()->planned_date);
+        $this->assertSame(125.5, $this->realized('2026-12-01'));
+        $this->assertSame(2, Transaction::count());
+
+        $response = $this->get(route('transactions.index', ['month' => '2026-12']));
+        $response->assertOk()->assertSee('linked plan');
+        $this->assertCount(1, $response->viewData('transactions'));
+        $this->assertSame($actual->id, $response->viewData('transactions')->first()->id);
+
+        $this->get(route('planned-transactions.index', ['status' => 'completed']))
+            ->assertOk()
+            ->assertSee('Matched actual transaction')
+            ->assertSee('Actual matched movement');
+    }
+
+    public function test_an_actual_transaction_can_only_be_matched_to_one_plan(): void
+    {
+        $first = $this->createPlannedTransaction([
+            'date' => '2026-12-20',
+            'planned_date' => '2026-12-20',
+            'description' => 'First plan',
+        ]);
+        $second = $this->createPlannedTransaction([
+            'date' => '2026-12-20',
+            'planned_date' => '2026-12-20',
+            'description' => 'Second plan',
+        ]);
+        $actual = $this->createActualTransaction();
+
+        $this->post(route('planned-transactions.match', $first->id), [
+            'transaction_id' => $first->id,
+            'matched_transaction_id' => $actual->id,
+        ])->assertRedirect(route('planned-transactions.index'));
+
+        $this->post(route('planned-transactions.match', $second->id), [
+            'transaction_id' => $second->id,
+            'matched_transaction_id' => $actual->id,
+        ])->assertSessionHasErrorsIn('matchPlannedTransaction', 'matched_transaction_id');
+
+        $this->assertSame(Transaction::STATUS_PENDING, $second->fresh()->status);
+        $this->assertSame(125.5, $this->realized('2026-12-01'));
+    }
+
+    public function test_reopening_a_matched_plan_keeps_the_actual_transaction_available(): void
+    {
+        $planned = $this->createPlannedTransaction([
+            'date' => '2026-12-20',
+            'planned_date' => '2026-12-20',
+        ]);
+        $actual = $this->createActualTransaction(['description' => 'Reusable actual match']);
+        $this->post(route('planned-transactions.match', $planned->id), [
+            'transaction_id' => $planned->id,
+            'matched_transaction_id' => $actual->id,
+        ]);
+
+        $this->post(route('planned-transactions.reopen', $planned->id))
+            ->assertRedirect(route('planned-transactions.index'));
+
+        $planned->refresh();
+        $this->assertSame(Transaction::STATUS_PENDING, $planned->status);
+        $this->assertNull($planned->matched_transaction_id);
+        $this->assertSame(Transaction::STATUS_COMPLETED, $actual->fresh()->status);
+        $this->assertSame(125.5, $this->realized('2026-12-01'));
+
+        $this->get(route('planned-transactions.index'))
+            ->assertOk()
+            ->assertSee('Suggested matches')
+            ->assertSee('Reusable actual match');
+    }
+
+    public function test_future_plan_cannot_be_closed_through_the_match_route(): void
+    {
+        $planned = $this->createPlannedTransaction();
+        $actual = $this->createActualTransaction(['date' => '2027-01-15']);
+
+        $this->post(route('planned-transactions.match', $planned->id), [
+            'transaction_id' => $planned->id,
+            'matched_transaction_id' => $actual->id,
+        ])->assertSessionHasErrorsIn('matchPlannedTransaction', 'matched_transaction_id');
+
+        $this->assertSame(Transaction::STATUS_PENDING, $planned->fresh()->status);
+        $this->assertNull($planned->fresh()->matched_transaction_id);
+    }
+
+    public function test_deleting_a_matched_actual_transaction_also_deletes_its_linked_plan(): void
+    {
+        $planned = $this->createPlannedTransaction([
+            'date' => '2026-12-20',
+            'planned_date' => '2026-12-20',
+        ]);
+        $actual = $this->createActualTransaction();
+        $this->post(route('planned-transactions.match', $planned->id), [
+            'transaction_id' => $planned->id,
+            'matched_transaction_id' => $actual->id,
+        ]);
+
+        $this->delete(route('transactions.destroy', $actual->id))
+            ->assertRedirect(route('transactions.index', ['month' => '2026-12']));
+
+        $this->assertDatabaseMissing('transactions', ['id' => $actual->id]);
+        $this->assertDatabaseMissing('transactions', ['id' => $planned->id]);
+        $this->assertSame(0.0, $this->realized('2026-12-01'));
+    }
+
     private function validData(array $overrides = []): array
     {
         return array_merge([
@@ -366,6 +541,17 @@ class PlannedTransactionTest extends TestCase
             'transaction_type' => Transaction::TYPE_DEBIT,
             'is_credit' => false,
             'status' => Transaction::STATUS_PENDING,
+        ], $overrides));
+    }
+
+    private function createActualTransaction(array $overrides = []): Transaction
+    {
+        return Transaction::create(array_merge([
+            'budget_id' => $this->budget->id,
+            'date' => '2026-12-22',
+            'amount' => 125.50,
+            'description' => 'Actual movement',
+            'is_credit' => false,
         ], $overrides));
     }
 

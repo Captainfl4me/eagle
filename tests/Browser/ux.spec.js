@@ -242,6 +242,27 @@ test('planned movements can be created and confirmed with an actual date', async
     await expect(page.getByText('Expected reimbursement', { exact: true })).toHaveCount(0);
 });
 
+test('overdue planned movements suggest manual and synced matches and can be closed', async ({ page }) => {
+    await page.goto('/planned-transactions');
+    const row = page.locator('li[data-transaction-id]').filter({ hasText: 'Overdue planned bill' });
+    await expect(row.getByText('Suggested matches', { exact: true })).toBeVisible();
+
+    const manualMatch = row.getByRole('button', { name: /Close with transaction: Overdue bill manual match/ });
+    const syncedMatch = row.getByRole('button', { name: /Close with transaction: Overdue bill synced match/ });
+    await expect(manualMatch).toBeVisible();
+    await expect(syncedMatch).toBeVisible();
+    await audit(page, 'planned transaction match suggestions');
+
+    await manualMatch.click();
+    await expect(row.getByText('Confirmed', { exact: true })).toBeVisible();
+    await expect(row.getByText('Matched actual transaction', { exact: true })).toBeVisible();
+    await expect(row.getByText(/Overdue bill manual match/)).toBeVisible();
+
+    await page.goto(`/transactions?month=${month}`);
+    await expect(page.getByText('Overdue bill manual match', { exact: true })).toBeVisible();
+    await expect(page.getByText('linked plan', { exact: true })).toBeVisible();
+});
+
 test('planned form errors stay next to the field and preserve input', async ({ page }) => {
     await page.goto('/planned-transactions');
     await page.locator('#create-description').fill('Keep this description');

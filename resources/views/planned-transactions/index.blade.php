@@ -13,7 +13,7 @@
 
     <div class="mb-6 flex items-start gap-3 rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm" role="note">
         <span aria-hidden="true" class="font-bold text-primary">i</span>
-        <p><strong class="font-semibold">Pending means planned, not spent.</strong> Pending movements stay out of realized totals. Confirm a movement with its actual date to include it in your monthly activity and budget calculations.</p>
+        <p><strong class="font-semibold">Pending means planned, not spent.</strong> Pending movements stay out of realized totals. Confirm a movement manually or choose a suggested actual transaction when its planned date is overdue. Manual and bank-synced transactions can both be matched.</p>
     </div>
 
     @if ($budgets->isEmpty())
@@ -103,7 +103,7 @@
                             </div>
                             <ul class="space-y-4">
                                 @foreach ($pendingTransactions as $transaction)
-                                    @include('planned-transactions._transaction', ['transaction' => $transaction])
+                                    @include('planned-transactions._transaction', ['transaction' => $transaction, 'matchingTransactions' => $matchSuggestions->get($transaction->id, collect())])
                                 @endforeach
                             </ul>
                         </section>

@@ -10,11 +10,11 @@ Eagle is a Laravel 13 personal budget management web app. Users register, log in
 - **Reallocations / borrowing**: move money between budgets of the same user, persisted as a month-specific ledger, with a computed per-month envelope and aggregate net-borrowed metric.
 - **Dashboard**: selected-month summary at `/`, with signed envelope and cash-flow charts, data-table alternatives, and actionable envelope-positivity alerts.
 - **Transactions**: monthly transaction list at `/transactions` with read-first rows, disclosed editing, filters, and manual add/edit/delete. Categorized completed transactions drive realized amounts.
-- **Planned transactions**: a dedicated `/planned-transactions` page for future debits, credits, and refunds. Pending movements stay out of realized totals; confirm the actual date when money moves, or reopen a confirmed movement if plans change. Includes overdue highlighting, signed totals, and status/type/budget filters.
+- **Planned transactions**: a dedicated `/planned-transactions` page for future debits, credits, and refunds. Pending movements stay out of realized totals; confirm the actual date manually or choose a suggested match when a plan is overdue. Suggestions cover manual and bank-synced transactions with the same amount, category, and direction, dated on or after the planned date. Matching links the plan to the actual transaction without counting it twice. Includes overdue highlighting, signed totals, and status/type/budget filters.
 - **Category rules**: auto-categorize synced transactions by name pattern (e.g. "super u" → Food), managed at `/category-rules`.
 - **Bank sync (optional)**: bank accounts managed on the profile page, synced via [woob](https://woob.dev) (`boobank`) through a background job with live progress counter and adaptive early stopping. Imported transactions are deduplicated and arrive uncategorized (unless a category rule matches).
 - **UI**: shared Blade layouts styled with Tailwind CSS 4, responsive navigation, accessible forms and native dialogs, visible validation feedback, WCAG AA color tokens, and self-hosted Instrument Sans.
-- **MCP server**: a built-in [Model Context Protocol](https://modelcontextprotocol.io) server at `POST /mcp` lets each user connect an AI agent to their account with a personal token.
+- **MCP server**: a built-in [Model Context Protocol](https://modelcontextprotocol.io) server at `POST /mcp` lets each user connect an AI agent to their account with a personal token. Agents can list planned transactions and their match suggestions, create plans, and complete them with a full-control token.
 
 ## Documentation
 
@@ -177,8 +177,8 @@ Notes:
 Eagle ships a built-in MCP server so an AI agent can read (and, with permission, edit) your budgets on your behalf. See **[docs/MCP.md](docs/MCP.md)** for the full tool reference.
 
 1. On the **Profile** page, create an MCP token with a permission:
-   - **Read-only**: list budgets, transactions, reallocations, bank accounts, category rules.
-   - **Full control**: also create/edit/delete budgets, transactions, reallocations, category rules, and sync/rename/delete bank accounts.
+   - **Read-only**: list budgets, transactions, planned transactions and match suggestions, reallocations, bank accounts, category rules.
+   - **Full control**: also create/edit/delete budgets, transactions, reallocations, category rules, create/complete planned transactions, and sync/rename/delete bank accounts.
 2. Copy the token shown once at creation (stored hashed, never displayed again).
 3. Point your agent at the endpoint:
 
@@ -199,7 +199,7 @@ Eagle ships a built-in MCP server so an AI agent can read (and, with permission,
 app/Models/              User, Budget, BudgetMonth, Reallocation, Transaction,
                          BankAccount, CategoryRule, McpToken
 app/Services/            BudgetCalculator, BankSyncService, WoobClient,
-                         CategoryRuleService, McpServer
+                         CategoryRuleService, PlannedTransactionMatcher, McpServer
 app/Support/             Money (localized amount and currency formatting)
 app/Http/Controllers/    Login, Register, Profile, Dashboard, Budget, Reallocation,
                          Transaction, PlannedTransaction, BankAccount, CategoryRule, Mcp, McpToken
@@ -225,5 +225,5 @@ docs/                    FEATURES.md, MCP.md, API.md
 - Budgets are owned by a user (`User hasMany Budget`); months are keyed by a `date` (no day).
 - The envelope (`start_amount`) is the offset when summing monthly cash flow; it should stay non-negative.
 - Reallocations are month-specific (one row per `(recipient, source, month)`, amounts never repaid); the envelope and net-borrowed metric are computed on the fly — nothing is stored.
-- Realized amounts are computed from categorized **completed** transactions (debits minus credits), never stored. Pending planned movements are excluded until confirmed with an actual date.
+- Realized amounts are computed from categorized **completed** transactions (debits minus credits), never stored. Pending planned movements are excluded until confirmed with an actual date. A plan matched to an existing actual transaction is linked to it and excluded from activity totals so the operation is counted only once.
 - Backlog (designed, not yet implemented): budget sharing.

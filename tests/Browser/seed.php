@@ -17,7 +17,7 @@ $user = User::create([
     'password' => Hash::make('browser-password'),
 ]);
 
-$user->bankAccounts()->create([
+$bankAccount = $user->bankAccounts()->create([
     'name' => 'Checking',
     'backend' => 'cragr',
     'account_id' => 'browser-checking',
@@ -84,6 +84,20 @@ Transaction::create([
     'is_credit' => false,
 ]);
 $confirmedDate = now()->subMonth()->startOfMonth()->addDays(10);
+Transaction::create([
+    'budget_id' => $rent->id,
+    'date' => now()->subDays(2),
+    'amount' => 60,
+    'description' => 'Overdue bill manual match',
+]);
+Transaction::create([
+    'budget_id' => $rent->id,
+    'bank_account_id' => $bankAccount->id,
+    'external_id' => 'browser-overdue-bill',
+    'date' => now()->subDay(),
+    'amount' => 60,
+    'description' => 'Overdue bill synced match',
+]);
 Transaction::create([
     'budget_id' => $rent->id,
     'date' => $confirmedDate,

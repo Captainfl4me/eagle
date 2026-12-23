@@ -76,6 +76,7 @@ Route::middleware(['auth'])->group(function () {
     Route::patch('/planned-transactions/{transaction}', [PlannedTransactionController::class, 'update'])->name('planned-transactions.update');
     Route::delete('/planned-transactions/{transaction}', [PlannedTransactionController::class, 'destroy'])->name('planned-transactions.destroy');
     Route::post('/planned-transactions/{transaction}/complete', [PlannedTransactionController::class, 'complete'])->name('planned-transactions.complete');
+    Route::post('/planned-transactions/{transaction}/match', [PlannedTransactionController::class, 'matchTransaction'])->name('planned-transactions.match');
     Route::post('/planned-transactions/{transaction}/reopen', [PlannedTransactionController::class, 'reopen'])->name('planned-transactions.reopen');
 
     // Category rule routes (protected by auth): auto-categorization of synced

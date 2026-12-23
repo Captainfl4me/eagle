@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Transaction extends Model
 {
@@ -22,6 +23,7 @@ class Transaction extends Model
         'date',
         'planned_date',
         'actual_date',
+        'matched_transaction_id',
         'amount',
         'description',
         'bank_account_id',
@@ -68,7 +70,8 @@ class Transaction extends Model
 
     public function scopeCompleted($query)
     {
-        return $query->where('status', self::STATUS_COMPLETED);
+        return $query->where('status', self::STATUS_COMPLETED)
+            ->whereNull('matched_transaction_id');
     }
 
     public function scopePlanned($query)
@@ -90,5 +93,15 @@ class Transaction extends Model
     public function bankAccount(): BelongsTo
     {
         return $this->belongsTo(BankAccount::class);
+    }
+
+    public function matchedTransaction(): BelongsTo
+    {
+        return $this->belongsTo(Transaction::class, 'matched_transaction_id');
+    }
+
+    public function matchedPlans(): HasMany
+    {
+        return $this->hasMany(Transaction::class, 'matched_transaction_id');
     }
 }

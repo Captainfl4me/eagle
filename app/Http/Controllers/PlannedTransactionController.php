@@ -4,12 +4,16 @@ namespace App\Http\Controllers;
 
 use App\Models\Budget;
 use App\Models\Transaction;
+use App\Services\PlannedTransactionMatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\Rule;
+use InvalidArgumentException;
 
 class PlannedTransactionController extends Controller
 {
+    public function __construct(private PlannedTransactionMatcher $matcher) {}
+
     public function index(Request $request)
     {
         $status = $this->filterValue($request->query('status'), ['all', 'pending', 'completed']);
@@ -17,7 +21,7 @@ class PlannedTransactionController extends Controller
         $budgetFilter = $this->budgetFilter($request->query('budget'));
 
         $transactions = $this->ownPlannedTransactions()
-            ->with('budget')
+            ->with(['budget', 'matchedTransaction'])
             ->when($status !== 'all', fn ($query) => $query->where('status', $status))
             ->when($type !== 'all', fn ($query) => $query->where('transaction_type', $type))
             ->when($budgetFilter, fn ($query) => $query->where('budget_id', $budgetFilter->id))
@@ -29,11 +33,15 @@ class PlannedTransactionController extends Controller
         $pending = $transactions->where('status', Transaction::STATUS_PENDING);
         $completed = $transactions->where('status', Transaction::STATUS_COMPLETED);
         $budgets = Budget::where('user_id', Auth::id())->orderBy('name')->get();
+        $matchSuggestions = $pending->mapWithKeys(fn (Transaction $transaction) => [
+            $transaction->id => $this->matcher->suggestionsFor($transaction, Auth::id()),
+        ]);
 
         return view('planned-transactions.index', [
             'transactions' => $transactions,
             'pendingTransactions' => $pending->values(),
             'completedTransactions' => $completed->values(),
+            'matchSuggestions' => $matchSuggestions,
             'budgets' => $budgets,
             'status' => $status,
             'type' => $type,
@@ -82,7 +90,9 @@ class PlannedTransactionController extends Controller
 
         $isCompleted = $transaction->status === Transaction::STATUS_COMPLETED;
         $actualDate = $isCompleted
-            ? ($data['actual_date'] ?? $transaction->actual_date?->format('Y-m-d') ?? $transaction->date->format('Y-m-d'))
+            ? ($transaction->matched_transaction_id !== null
+                ? $transaction->matchedTransaction->date->format('Y-m-d')
+                : ($data['actual_date'] ?? $transaction->actual_date?->format('Y-m-d') ?? $transaction->date->format('Y-m-d')))
             : null;
 
         $transaction->update([
@@ -112,9 +122,32 @@ class PlannedTransactionController extends Controller
             'status' => Transaction::STATUS_COMPLETED,
             'actual_date' => $data['actual_date'],
             'date' => $data['actual_date'],
+            'matched_transaction_id' => null,
         ]);
 
         return $this->redirectToIndex($request, 'Transaction confirmed. It is now included in realized totals.');
+    }
+
+    public function matchTransaction(Request $request, $id)
+    {
+        $transaction = $this->ownPlannedTransactions()->findOrFail($id);
+        $data = $request->validateWithBag('matchPlannedTransaction', [
+            'matched_transaction_id' => ['required', 'integer'],
+            'transaction_id' => ['nullable', 'integer'],
+        ]);
+
+        try {
+            $this->matcher->matchTransaction($transaction, $data['matched_transaction_id'], Auth::id());
+        } catch (InvalidArgumentException $e) {
+            return $this->validationRedirect(
+                $request,
+                'matched_transaction_id',
+                $e->getMessage(),
+                'matchPlannedTransaction'
+            );
+        }
+
+        return $this->redirectToIndex($request, 'Transaction matched and confirmed. The actual transaction is included in totals once.');
     }
 
     public function reopen(Request $request, $id)
@@ -122,21 +155,28 @@ class PlannedTransactionController extends Controller
         $transaction = $this->ownPlannedTransactions()->findOrFail($id);
         abort_unless($transaction->status === Transaction::STATUS_COMPLETED, 422);
 
+        $wasMatched = $transaction->matched_transaction_id !== null;
         $transaction->update([
             'status' => Transaction::STATUS_PENDING,
             'actual_date' => null,
             'date' => $transaction->planned_date,
+            'matched_transaction_id' => null,
         ]);
 
-        return $this->redirectToIndex($request, 'Transaction moved back to pending and removed from realized totals.');
+        return $this->redirectToIndex($request, $wasMatched
+            ? 'Transaction moved back to pending. The matched actual transaction remains in your activity.'
+            : 'Transaction moved back to pending and removed from realized totals.');
     }
 
     public function destroy(Request $request, $id)
     {
         $transaction = $this->ownPlannedTransactions()->findOrFail($id);
+        $wasMatched = $transaction->matched_transaction_id !== null;
         $transaction->delete();
 
-        return $this->redirectToIndex($request, 'Planned transaction deleted.');
+        return $this->redirectToIndex($request, $wasMatched
+            ? 'Planned transaction deleted. The matched actual transaction was kept.'
+            : 'Planned transaction deleted.');
     }
 
     private function validatedData(Request $request, string $bag): array

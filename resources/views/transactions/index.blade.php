@@ -81,7 +81,7 @@
         <ul class="space-y-4">
             @foreach ($transactions as $t)
                 @php($isOldInput = old('transaction_id') == $t->id)
-                <li class="card">
+                <li class="card" id="transaction-{{ $t->id }}">
                     <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                         <div class="min-w-0">
                             <h2 class="break-words font-semibold">{{ $t->description ?: ($t->budget?->name ?? 'Uncategorized transaction') }}</h2>
@@ -91,6 +91,9 @@
                             @endif
                             @if ($t->planned_date)
                                 <a href="{{ route('planned-transactions.index', ['status' => 'completed']) }}" class="badge mt-2 border-primary/40 text-primary">confirmed plan</a>
+                            @endif
+                            @if ($t->matchedPlans->isNotEmpty())
+                                <a href="{{ route('planned-transactions.index', ['status' => 'completed']) }}" class="badge mt-2 border-primary/40 text-primary">linked plan</a>
                             @endif
                         </div>
                         <p class="shrink-0 text-lg {{ $t->is_credit ? 'amount-positive' : 'amount-negative' }}">{{ $t->is_credit ? \App\Support\Money::format($t->amount, true) : \App\Support\Money::format(-$t->amount) }}</p>
@@ -130,7 +133,7 @@
                                 </div>
                             </form>
                         </details>
-                        <form method="POST" action="{{ route('transactions.destroy', $t->id) }}" data-confirm="Delete this transaction?">
+                        <form method="POST" action="{{ route('transactions.destroy', $t->id) }}" data-confirm="{{ $t->matchedPlans->isNotEmpty() ? 'Delete this transaction and its linked planned movement?' : 'Delete this transaction?' }}">
                             @csrf
                             @method('DELETE')
                             @if ($uncategorizedOnly)

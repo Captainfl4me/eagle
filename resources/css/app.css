@@ -108,6 +108,10 @@
         cursor: pointer;
     }
 
+    button:not(:disabled) {
+        cursor: pointer;
+    }
+
     input[type='date'],
     input[type='month'] {
         min-width: 0;

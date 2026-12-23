@@ -4,15 +4,33 @@
  * Loaded as an external same-origin script because the app's
  * Content-Security-Policy (script-src 'self') forbids inline <script> blocks
  * and inline event handlers.
+ *
+ * User-facing strings come from data-i18n-* attributes rendered on
+ * #bank-account-form by the create view (so they follow the display
+ * language); the English literals below are fallbacks.
  */
 document.addEventListener('DOMContentLoaded', () => {
+    const form = document.getElementById('bank-account-form');
+
+    const i18n = {
+        backendPlaceholder: form?.dataset.i18nBackendPlaceholder || 'e.g., cragr',
+        accountIdPlaceholder: form?.dataset.i18nAccountIdPlaceholder || 'e.g., 73941722595',
+        contacting: form?.dataset.i18nContacting || 'Contacting your bank via woob…',
+        connectionFailed: form?.dataset.i18nConnectionFailed || 'Connection failed: ',
+        connectionOk: form?.dataset.i18nConnectionOk || 'Connection OK — :count account(s) found. Tick the one(s) to import.',
+        connectionOkNone: form?.dataset.i18nConnectionOkNone || 'Connection OK, but this backend returned no account — enter the id manually.',
+        enterIdManually: form?.dataset.i18nEnterIdManually || 'enter the id manually',
+        or: form?.dataset.i18nOr ?? 'or ',
+        instead: form?.dataset.i18nInstead ?? ' instead.',
+    };
+
     // "enter manually" swaps the backend dropdown for a free-text input.
     const backendToggle = document.getElementById('backend-manual-toggle');
     if (backendToggle) {
         backendToggle.addEventListener('click', () => {
             const current = document.getElementById('backend').value;
             document.getElementById('backend-field').innerHTML =
-                '<input type="text" name="backend" id="backend" required placeholder="e.g., cragr" class="input" />';
+                '<input type="text" name="backend" id="backend" required placeholder="' + i18n.backendPlaceholder + '" class="input" />';
             const input = document.getElementById('backend');
             input.value = current;
             input.focus();
@@ -21,7 +39,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const hint = document.getElementById('check-connection-hint');
     const accountsArea = document.getElementById('accounts-area');
-    const form = document.getElementById('bank-account-form');
 
     const inputClasses = 'input';
 
@@ -58,7 +75,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('account-id-manual').addEventListener('click', () => {
         const previous = document.querySelector('#accounts-area input[type="checkbox"]:checked');
         accountsArea.innerHTML =
-            '<input type="text" id="account_id" required placeholder="e.g., 73941722595" class="' + inputClasses + '" />';
+            '<input type="text" id="account_id" required placeholder="' + i18n.accountIdPlaceholder + '" class="' + inputClasses + '" />';
         const input = document.getElementById('account_id');
         input.value = previous ? previous.value : (accountsArea.dataset.manualLabel || '');
         // The account is named after its id server-side (no woob label here).
@@ -71,7 +88,7 @@ document.addEventListener('DOMContentLoaded', () => {
     checkButton.addEventListener('click', async () => {
         checkButton.disabled = true;
         checkButton.setAttribute('aria-busy', 'true');
-        hint.textContent = 'Contacting your bank via woob…';
+        hint.textContent = i18n.contacting;
 
         try {
             const res = await fetch(checkButton.dataset.url, {
@@ -90,17 +107,17 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             const data = await res.json();
             if (!res.ok || data.error) {
-                hint.textContent = 'Connection failed: ' + (data.error || res.statusText);
+                hint.textContent = i18n.connectionFailed + (data.error || res.statusText);
                 return;
             }
 
             const accounts = data.accounts || [];
             renderAccountCards(accounts);
             hint.textContent = accounts.length
-                ? 'Connection OK — ' + accounts.length + ' account(s) found. Tick the one(s) to import.'
-                : 'Connection OK, but this backend returned no account — enter the id manually.';
+                ? i18n.connectionOk.replace(':count', () => accounts.length)
+                : i18n.connectionOkNone;
         } catch (e) {
-            hint.textContent = 'Connection failed: ' + e.message;
+            hint.textContent = i18n.connectionFailed + e.message;
         } finally {
             checkButton.disabled = false;
             checkButton.removeAttribute('aria-busy');
@@ -165,10 +182,10 @@ document.addEventListener('DOMContentLoaded', () => {
         const manualButton = document.createElement('button');
         manualButton.type = 'button';
         manualButton.className = 'text-primary hover:underline clickable';
-        manualButton.textContent = 'enter the id manually';
-        manual.appendChild(document.createTextNode('or '));
+        manualButton.textContent = i18n.enterIdManually;
+        manual.appendChild(document.createTextNode(i18n.or));
         manual.appendChild(manualButton);
-        manual.appendChild(document.createTextNode(' instead.'));
+        manual.appendChild(document.createTextNode(i18n.instead));
         list.appendChild(manual);
 
         accountsArea.appendChild(list);
@@ -180,7 +197,7 @@ document.addEventListener('DOMContentLoaded', () => {
         manualButton.addEventListener('click', () => {
             const checked = list.querySelector('input[type="checkbox"]:checked');
             accountsArea.innerHTML =
-                '<input type="text" id="account_id" required placeholder="e.g., 73941722595" class="' + inputClasses + '" />';
+                '<input type="text" id="account_id" required placeholder="' + i18n.accountIdPlaceholder + '" class="' + inputClasses + '" />';
             const input = document.getElementById('account_id');
             input.value = checked ? checked.value : '';
             input.addEventListener('input', syncSelection);

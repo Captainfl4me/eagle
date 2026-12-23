@@ -39,7 +39,7 @@ class DashboardController extends Controller
             'values' => $budgets->map(fn ($budget) => (float) $budget->total)->values()->all(),
         ];
         $cashflow = [
-            'month' => $month->format('F Y'),
+            'month' => $month->translatedFormat('F Y'),
             'labels' => $budgets->map(fn ($budget) => $budget->name)->values()->all(),
             'budgeted' => $budgets->map(fn ($budget) => $budget->budgeted)->values()->all(),
             'realized' => $budgets->map(fn ($budget) => $budget->realized)->values()->all(),

@@ -49,6 +49,15 @@ npm run test:browser # Playwright + axe (uses /tmp/eagle-browser.sqlite and 127.
 - Tailwind CSS 4 uses semantic theme tokens in `@theme` in `resources/css/app.css`. Instrument Sans is self-hosted in `public/fonts/` with its OFL license.
 - Money and currency formatting is centralized in `app/Support/Money.php`; browser charts use the locale/currency data attributes rendered by the layouts.
 
+## Localization
+- UI strings live in `lang/<locale>/<group>.php` (`en` and `fr`); views and controllers use `__('group.key')` / `trans_choice()`, never hardcoded English. Keep `en` and `fr` files structurally identical (same keys).
+- The display language is chosen per session: `SetLocale` middleware (appended to the web group in `bootstrap/app.php`) reads `session('locale')`, and `LocaleController` (`GET /locale/{locale}`, route `locale.switch`) stores the choice. Supported locales: `SetLocale::SUPPORTED_LOCALES`.
+- The switcher is `resources/views/partials/locale-switcher.blade.php`, included in the header and the guest layout; it redirects back to a local path only (open-redirect safe).
+- Dates use `translatedFormat()` (Carbon locale is aligned in `SetLocale`); full-date patterns come from `common.date_format` / `common.date_time_format` so each locale keeps its own word order. ISO formats (`Y-m-d`, `Y-m`) stay as-is for inputs and `datetime` attributes.
+- `Money::format()` follows `config('app.locale')`, which `App::setLocale()` updates — no change needed there.
+- JS user-facing strings (sync chips, bank-account picker, chart dataset labels) are passed from Blade through `data-i18n-*` / `data-label-*` attributes because the CSP forbids inline scripts; the JS files keep English fallbacks.
+- Framework lines (validation, auth, pagination, passwords) are only overridden for `fr` in `lang/fr/`; English comes from the framework.
+
 ## Conventions & Gotchas
 - Standard Laravel layout: `app/`, `routes/web.php`, `database/`, `resources/views`. Tests split into `tests/Unit` and `tests/Feature`.
 - DB: SQLite by default (`database/database.sqlite`, git-ignored). MySQL/PostgreSQL possible per `SPECS.md`.

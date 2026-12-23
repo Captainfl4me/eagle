@@ -71,7 +71,7 @@ async function renderCharts() {
             data: {
                 labels,
                 datasets: [{
-                    label: 'Envelope balance',
+                    label: envelopeCanvas.dataset.datasetLabel || 'Envelope balance',
                     data: values,
                     backgroundColor: values.map((value) => value < 0 ? colors.danger : colors.primary),
                     borderRadius: 4,
@@ -108,14 +108,14 @@ async function renderCharts() {
                 labels,
                 datasets: [
                     {
-                        label: 'Budgeted',
+                        label: cashflowCanvas.dataset.labelBudgeted || 'Budgeted',
                         data: budgeted,
                         backgroundColor: colors.primary,
                         borderRadius: 4,
                         maxBarThickness: 28,
                     },
                     {
-                        label: 'Spent (net)',
+                        label: cashflowCanvas.dataset.labelSpent || 'Spent (net)',
                         data: realized,
                         backgroundColor: colors.spent,
                         borderRadius: 4,

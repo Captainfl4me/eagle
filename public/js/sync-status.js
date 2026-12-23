@@ -6,6 +6,10 @@
  *
  * Loaded as an external same-origin script because the app's
  * Content-Security-Policy (script-src 'self') forbids inline scripts.
+ *
+ * User-facing strings come from data-i18n-* attributes rendered by the
+ * profile view (so they follow the display language); the English literals
+ * below are fallbacks when the attributes are absent.
  */
 document.addEventListener('DOMContentLoaded', () => {
     const list = document.getElementById('bank-accounts-list');
@@ -15,31 +19,40 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const statusUrl = list.dataset.statusUrl;
 
+    const i18n = {
+        stale: list.dataset.i18nSyncStale || 'previous sync was interrupted · sync again',
+        queued: list.dataset.i18nQueued || 'queued…',
+        syncing: list.dataset.i18nSyncing || 'Syncing…',
+        synced: list.dataset.i18nSynced || 'synced :date',
+        syncFailed: list.dataset.i18nSyncFailed || 'sync failed',
+        neverSynced: list.dataset.i18nNeverSynced || 'Never synced',
+    };
+
     const escapeHtml = (text) => String(text ?? '')
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 
     function renderStatus(account) {
         if (account.claim_stale) {
-            return '<span class="sync-chip sync-chip-failed">previous sync was interrupted · sync again</span>';
+            return '<span class="sync-chip sync-chip-failed">' + escapeHtml(i18n.stale) + '</span>';
         }
         if (account.status === 'queued') {
-            return '<span class="sync-chip">queued…</span>';
+            return '<span class="sync-chip">' + escapeHtml(i18n.queued) + '</span>';
         }
         if (account.status === 'running') {
-            return '<span class="sync-chip"><span class="sync-progress" aria-hidden="true"></span> Syncing…'
+            return '<span class="sync-chip"><span class="sync-progress" aria-hidden="true"></span> ' + escapeHtml(i18n.syncing)
                 + (account.result ? ' ' + escapeHtml(account.result) : '')
                 + '</span>';
         }
         if (account.status === 'done') {
-            return '<span class="sync-chip sync-chip-done">synced ' + escapeHtml(account.synced_at) + '</span>'
+            return '<span class="sync-chip sync-chip-done">' + escapeHtml(i18n.synced.replace(':date', () => account.synced_at)) + '</span>'
                 + ' <span class="text-xs text-muted">' + escapeHtml(account.result) + '</span>';
         }
         if (account.status === 'failed') {
-            return '<span class="sync-chip sync-chip-failed">' + escapeHtml(account.result || 'sync failed') + '</span>';
+            return '<span class="sync-chip sync-chip-failed">' + escapeHtml(account.result || i18n.syncFailed) + '</span>';
         }
 
-        return '<span class="text-xs text-muted">Never synced</span>';
+        return '<span class="text-xs text-muted">' + escapeHtml(i18n.neverSynced) + '</span>';
     }
 
     async function poll() {

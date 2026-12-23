@@ -24,7 +24,7 @@ class McpTokenController extends Controller
         [$token, $plain] = McpToken::generate($request->user(), $data['name'], $data['scope']);
 
         return redirect()->route('profile')
-            ->with('status', "MCP token '{$token->name}' created. Copy it now, it will not be shown again.")
+            ->with('status', __('messages.mcp_token_created', ['name' => $token->name]))
             ->with('new_mcp_token', $plain);
     }
 
@@ -42,7 +42,10 @@ class McpTokenController extends Controller
         $token->update(['scope' => $data['scope']]);
 
         return redirect()->route('profile')
-            ->with('status', "Permission of token '{$token->name}' updated to '{$token->scope}'.");
+            ->with('status', __('messages.mcp_token_updated', [
+                'name' => $token->name,
+                'scope' => __('profile.mcp.scope_'.$token->scope),
+            ]));
     }
 
     /**
@@ -54,6 +57,6 @@ class McpTokenController extends Controller
         $name = $token->name;
         $token->delete();
 
-        return redirect()->route('profile')->with('status', "MCP token '{$name}' revoked.");
+        return redirect()->route('profile')->with('status', __('messages.mcp_token_revoked', ['name' => $name]));
     }
 }

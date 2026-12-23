@@ -84,7 +84,7 @@ class TransactionController extends Controller
         $budget = Budget::where('user_id', Auth::id())->find($data['budget_id']);
         if (! $budget) {
             return redirect()->back()
-                ->withErrors(['budget_id' => 'The selected budget is invalid.'], 'storeTransaction')
+                ->withErrors(['budget_id' => __('messages.budget_invalid')], 'storeTransaction')
                 ->withInput();
         }
 
@@ -96,7 +96,7 @@ class TransactionController extends Controller
         ]);
 
         return redirect()->route('transactions.index', ['month' => $month])
-            ->with('status', 'Transaction added.');
+            ->with('status', __('messages.transaction_added'));
     }
 
     /**
@@ -121,7 +121,7 @@ class TransactionController extends Controller
             $budget = Budget::where('user_id', Auth::id())->find($data['budget_id']);
             if (! $budget) {
                 return redirect()->route('transactions.index', ['month' => $transaction->date->format('Y-m')])
-                    ->withErrors(['budget_id' => 'The selected budget is invalid.'])
+                    ->withErrors(['budget_id' => __('messages.budget_invalid')])
                     ->withInput();
             }
         }
@@ -136,7 +136,7 @@ class TransactionController extends Controller
             $transaction->date->format('Y-m'),
             $data['filter'] ?? null,
             isset($data['budget']) ? (int) $data['budget'] : null,
-        ))->with('status', 'Transaction updated.');
+        ))->with('status', __('messages.transaction_updated'));
     }
 
     /**
@@ -155,7 +155,7 @@ class TransactionController extends Controller
             $month,
             is_string($filter) ? $filter : null,
             is_numeric($budget) ? (int) $budget : null,
-        ))->with('status', 'Transaction deleted.');
+        ))->with('status', __('messages.transaction_deleted'));
     }
 
     /**

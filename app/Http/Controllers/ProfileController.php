@@ -32,7 +32,7 @@ class ProfileController extends Controller
         // Check if current password is correct
         if (! Hash::check($request->current_password, $user->password)) {
             throw ValidationException::withMessages([
-                'current_password' => 'The current password is incorrect.',
+                'current_password' => __('messages.current_password_incorrect'),
             ]);
         }
 
@@ -49,7 +49,7 @@ class ProfileController extends Controller
         // transparently at the end of this request.
         Auth::logoutOtherDevices($request->new_password);
 
-        return redirect()->route('profile')->with('status', 'Password updated successfully!');
+        return redirect()->route('profile')->with('status', __('messages.password_updated'));
     }
 
     public function logout(Request $request)

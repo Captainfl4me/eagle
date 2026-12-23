@@ -36,7 +36,7 @@
             <p class="mt-2 text-xl font-bold {{ $totalAmount < 0 ? 'text-danger' : 'text-success' }}">{{ \App\Support\Money::format($totalAmount) }}</p>
         </div>
         <div class="card">
-            <h2 class="text-sm font-medium text-muted">Planned</h2>
+            <h2 class="text-sm font-medium text-muted">Budgeted</h2>
             <p class="mt-2 text-xl font-bold">{{ \App\Support\Money::format($budgetedDefault) }}</p>
         </div>
         <div class="card">

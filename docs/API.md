@@ -15,6 +15,7 @@ Every HTTP endpoint exposed by Eagle, with inputs, outputs, and comments. All ro
 - [Budgets](#budgets)
 - [Reallocations](#reallocations)
 - [Transactions](#transactions)
+- [Planned Transactions](#planned-transactions)
 - [Category Rules](#category-rules)
 - [Bank Accounts](#bank-accounts)
 - [MCP Endpoint](#mcp-endpoint)
@@ -289,7 +290,7 @@ All routes require authentication. Owner-scoped.
 
 ## Transactions
 
-All routes require authentication. Owner-scoped (transactions belonging to the user's budgets or bank accounts).
+All routes require authentication. Owner-scoped (transactions belonging to the user's budgets or bank accounts). Only `completed` rows appear here; pending planned movements are managed on `/planned-transactions`. Confirmed planned rows appear once in their actual month with a `confirmed plan` badge.
 
 ### `GET /transactions` — Monthly transaction list
 
@@ -322,8 +323,9 @@ All routes require authentication. Owner-scoped (transactions belonging to the u
 **Output**: redirect to `/transactions?month=...` with status message.
 
 **Notes**:
-- Manual transactions are always debits (`is_credit = false`). To record a credit, edit the transaction afterwards via MCP or wait for a synced credit.
+- Manual transactions on this form are always completed debits (`is_credit = false`). Use `/planned-transactions` to plan a debit, credit, or refund, or MCP to create an immediate credit.
 - The date must fall within the month shown in the query string.
+- Pending planned rows cannot be updated or deleted through these ordinary routes; use the dedicated planning routes below.
 
 ### `PATCH /transactions/{transaction}` — Update a transaction
 
@@ -345,6 +347,65 @@ All routes require authentication. Owner-scoped (transactions belonging to the u
 **Input** (form-encoded): `filter`, `budget` (optional, for redirect preservation).
 
 **Output**: redirect to `/transactions` (preserving month and filters).
+
+---
+
+## Planned Transactions
+
+All routes require authentication and are scoped to transactions categorized into the authenticated user's budgets. Pending rows are excluded from ordinary monthly activity and realized totals. Confirming or reopening changes the same row; it never creates a duplicate transaction.
+
+### `GET /planned-transactions` — Planning dashboard
+
+**Query parameters**:
+| Field | Type | Description |
+|-------|------|-------------|
+| `status` | string | `all`, `pending`, or `completed` (displayed as Confirmed) |
+| `type` | string | `all`, `debit`, `credit`, or `refund` |
+| `budget` | int | Only movements in this owned budget; foreign IDs return 404 |
+
+**Returns**: HTML page (`planned-transactions/index.blade.php`) with the creation form, signed pending/confirmed summaries, filters, overdue highlighting, and separate pending/confirmed sections.
+
+### `POST /planned-transactions` — Plan a movement
+
+**Input** (form-encoded, error bag: `storePlannedTransaction`):
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `transaction_type` | string | ✅ | `debit`, `credit`, or `refund` |
+| `description` | string \| null | ❌ | Max 255 chars |
+| `amount` | number | ✅ | Positive amount (≥ 0.01) |
+| `planned_date` | string `Y-m-d` | ✅ | Expected movement date; past dates are allowed and flagged overdue |
+| `budget_id` | int | ✅ | Owned budget/category |
+| `filter_status`, `filter_type`, `filter_budget` | string | ❌ | Hidden values used to preserve the current filtered view |
+
+**Output**: redirect to `/planned-transactions` with a status message. The new row is `pending`, has `actual_date = null`, and does not affect realized totals.
+
+### `PATCH /planned-transactions/{transaction}` — Edit a planned movement
+
+**Input**: the same fields as creation, plus `actual_date` (required by the UI for a confirmed row) and hidden `transaction_id`/`filter_*` values. Error bag: `updatePlannedTransaction`.
+
+**Output**: redirect to the preserved filtered planning view. For a confirmed row, `date` and `actual_date` stay synchronized; for a pending row, `date` follows `planned_date` and `actual_date` remains null.
+
+### `POST /planned-transactions/{transaction}/complete` — Confirm a movement
+
+**Input** (error bag: `completePlannedTransaction`):
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `actual_date` | string `Y-m-d` | ✅ | Date the money actually moved (defaults to today in the UI) |
+| `transaction_id`, `filter_*` | string | ❌ | Hidden context for error scoping and redirect preservation |
+
+**Output**: redirect with a confirmation message. Only a pending row can be confirmed; the row becomes `completed`, and `date` is set to `actual_date` so it appears once in that month's activity and realized totals.
+
+### `POST /planned-transactions/{transaction}/reopen` — Return to pending
+
+**Input**: hidden `filter_*` values only.
+
+**Output**: redirect with a status message. Only a confirmed row can be reopened. Its `actual_date` is cleared, `date` returns to `planned_date`, and it leaves realized totals.
+
+### `DELETE /planned-transactions/{transaction}` — Delete a planned movement
+
+**Input**: hidden `filter_*` values only.
+
+**Output**: redirect with a status message. Deleting a confirmed row also removes its contribution to realized totals.
 
 ---
 

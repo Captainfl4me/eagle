@@ -251,7 +251,7 @@ Get full details of one budget: monthly budgeted/realized amounts with the runni
 |-------|------|-------------|
 | `negative_months` | string[] `Y-m` | Months where the running envelope dipped below zero (empty = healthy) |
 | `months[].budgeted_amount` | float | Target amount set for that month |
-| `months[].realized_amount` | float | Computed from categorized transactions (debits − credits) |
+| `months[].realized_amount` | float | Computed from categorized completed transactions (debits − credits) |
 | `months[].envelope` | float | Running cumulative total up to and including that month |
 | `reallocations_in` | array | Reallocations where this budget is the **recipient** (money received) |
 | `reallocations_out` | array | Reallocations where this budget is the **source** (money lent) |
@@ -264,7 +264,7 @@ Get full details of one budget: monthly budgeted/realized amounts with the runni
 
 ### `list_transactions`
 
-List one month of manual and bank-synced transactions, with optional filters.
+List one month of completed manual, bank-synced, and confirmed planned transactions, with optional filters. Pending planned movements are excluded.
 
 **Inputs**:
 | Field | Type | Required | Description |
@@ -284,6 +284,10 @@ List one month of manual and bank-synced transactions, with optional filters.
       "budget_id": 1,
       "budget_name": "Food",
       "date": "2025-06-15",
+      "status": "completed",
+      "transaction_type": "debit",
+      "planned_date": null,
+      "actual_date": "2025-06-15",
       "amount": 85.50,
       "is_credit": false,
       "net_amount": -85.50,
@@ -299,6 +303,10 @@ List one month of manual and bank-synced transactions, with optional filters.
 | Field | Type | Description |
 |-------|------|-------------|
 | `total` | float | Net total of the month: Σ(credits) − Σ(debits) |
+| `status` | string | `completed` for every returned row; pending plans are not exposed |
+| `transaction_type` | string | `debit`, `credit`, or `refund` |
+| `planned_date` | string `Y-m-d` \| null | Expected date for a confirmed plan; `null` for ordinary transactions |
+| `actual_date` | string `Y-m-d` \| null | Actual movement date for a confirmed plan; normally equals `date` for ordinary transactions |
 | `amount` | float | Always positive (absolute value) |
 | `is_credit` | bool | `true` = credit/refund, `false` = debit |
 | `net_amount` | float | Signed amount: `+amount` if credit, `−amount` if debit |
@@ -307,6 +315,8 @@ List one month of manual and bank-synced transactions, with optional filters.
 
 **Notes**:
 - Transactions are ordered by date descending, then id descending.
+- Pending planned movements are not returned and cannot be updated or deleted through the ordinary transaction tools. Manage them on `/planned-transactions`.
+- Confirmed planned movements are returned in their actual month with their planning metadata. Their status and dates are managed on the web planning page.
 - Use `uncategorized: true` to find transactions that need categorization.
 - The `total` is the net cash flow for the month — negative means more spent than received.
 
@@ -440,7 +450,7 @@ Create a new budget.
 
 ### `update_budget_month`
 
-Set the budgeted amount of one month (creates the month record if needed). Realized is computed from categorized transactions and **cannot be set directly**.
+Set the budgeted amount of one month (creates the month record if needed). Realized is computed from categorized completed transactions and **cannot be set directly**.
 
 **Inputs**:
 | Field | Type | Required | Description |
@@ -483,8 +493,9 @@ Record a debit or credit categorized against one of your budgets.
 
 **Notes**:
 - `amount` is always positive; use `is_credit` to indicate direction.
-- The transaction immediately affects the budget's realized amount and envelope.
-- The date **cannot be changed** afterwards (immutable, like reallocation months).
+- The transaction is created as an ordinary `completed` row with `planned_date = null` and `actual_date = date`; it immediately affects the budget's realized amount and envelope.
+- Its `transaction_type` is `credit` when `is_credit` is true, otherwise `debit`. Future-dated planning and the distinct `refund` type are managed on `/planned-transactions`.
+- The date **cannot be changed** afterwards through MCP (immutable, like reallocation months).
 
 ---
 
@@ -506,6 +517,8 @@ Update a transaction's amount, description, credit flag, or budget. Set `budget_
 **Notes**:
 - Provide at least one field to update, otherwise: `"Provide at least one field to update."`
 - Only the fields you pass are changed; others keep their current values.
+- Pending planned transaction IDs are not found by this tool. Confirmed planned rows can be edited, but their status and planned/actual dates remain managed on the web planning page.
+- Changing `is_credit` synchronizes `transaction_type` to `credit` or `debit`; an unchanged refund keeps its distinct `refund` type.
 
 ---
 
@@ -524,7 +537,7 @@ Delete a transaction.
 ```
 
 **Notes**:
-- Deleting a transaction immediately changes the budget's realized amount and envelope.
+- Deleting a completed transaction immediately changes the budget's realized amount and envelope. Pending planned rows are not accessible through this tool; delete them on `/planned-transactions`.
 
 ---
 

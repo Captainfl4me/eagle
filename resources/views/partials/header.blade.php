@@ -9,6 +9,7 @@
                 <a href="{{ url('/') }}" @if (request()->is('/')) aria-current="page" @endif class="nav-link @if (request()->is('/')) nav-link-active @endif">Dashboard</a>
                 <a href="{{ route('budgets.index') }}" @if (request()->is('budgets*')) aria-current="page" @endif class="nav-link @if (request()->is('budgets*')) nav-link-active @endif">Budgets</a>
                 <a href="{{ route('transactions.index') }}" @if (request()->is('transactions*') || request()->is('category-rules*')) aria-current="page" @endif class="nav-link @if (request()->is('transactions*') || request()->is('category-rules*')) nav-link-active @endif">Transactions</a>
+                <a href="{{ route('planned-transactions.index') }}" @if (request()->is('planned-transactions*')) aria-current="page" @endif class="nav-link @if (request()->is('planned-transactions*')) nav-link-active @endif">Planned</a>
                 <a href="{{ route('profile') }}" @if (request()->is('profile') || request()->is('bank-accounts*')) aria-current="page" @endif class="nav-link @if (request()->is('profile') || request()->is('bank-accounts*')) nav-link-active @endif">Profile</a>
             @else
                 <a href="{{ route('login') }}" class="nav-link">Log in</a>

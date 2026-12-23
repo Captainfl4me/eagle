@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const axeSource = fs.readFileSync(require.resolve('axe-core/axe.min.js'), 'utf8');
 const month = new Date().toISOString().slice(0, 7);
+const today = new Date().toISOString().slice(0, 10);
 
 function monthPlus(offset) {
     const date = new Date(`${month}-01T00:00:00Z`);
@@ -45,6 +46,7 @@ test('core pages pass automated WCAG checks', async ({ page }) => {
         ['budgets', '/budgets'],
         ['budget detail', `/budgets/1?month=${month}`],
         ['transactions', `/transactions?month=${month}`],
+        ['planned transactions', '/planned-transactions'],
         ['profile', '/profile'],
         ['category rules', '/category-rules'],
         ['add bank', '/bank-accounts/create'],
@@ -62,6 +64,7 @@ test('dark mode passes automated WCAG checks', async ({ page }) => {
         ['dark dashboard', `/?month=${month}`],
         ['dark budget detail', `/budgets/1?month=${month}`],
         ['dark transactions', `/transactions?month=${month}`],
+        ['dark planned transactions', '/planned-transactions'],
     ]) {
         await page.goto(url, { waitUntil: 'networkidle' });
         await audit(page, name);
@@ -207,6 +210,54 @@ test('transactions use read mode and disclose editing', async ({ page }) => {
     await expect(page.getByText('Weekly market updated', { exact: true })).toHaveCount(0);
 });
 
+test('planned movements can be created and confirmed with an actual date', async ({ page }) => {
+    await page.goto('/planned-transactions');
+    await expect(page.getByRole('heading', { name: 'Planned transactions', exact: true })).toBeVisible();
+    await expect(page.getByText('Future insurance', { exact: true })).toBeVisible();
+    await expect(page.getByText('Expected reimbursement', { exact: true })).toBeVisible();
+    await expect(page.getByText('Previous confirmed bill', { exact: true })).toBeVisible();
+
+    await page.locator('#create-type-credit').check();
+    await page.locator('#create-description').fill('Browser planned credit');
+    await page.locator('#create-amount').fill('75.25');
+    await page.locator('#create-planned-date').fill(`${monthPlus(1)}-15`);
+    await page.locator('#create-budget').selectOption({ label: 'Groceries' });
+    await page.getByRole('button', { name: 'Add to plan', exact: true }).click();
+
+    const row = page.locator('li[data-transaction-id]').filter({ hasText: 'Browser planned credit' });
+    await expect(row).toBeVisible();
+    await expect(row.getByText('Pending', { exact: true })).toBeVisible();
+    await row.getByText('Confirm movement', { exact: true }).click();
+    await row.locator('input[name="actual_date"]').fill(today);
+    await row.getByRole('button', { name: 'Confirm and include in totals', exact: true }).click();
+
+    await expect(row.getByText('Confirmed', { exact: true })).toBeVisible();
+    await expect(row.getByText('Actual date:', { exact: true })).toBeVisible();
+    await page.goto(`/transactions?month=${month}`);
+    await expect(page.getByText('Browser planned credit', { exact: true })).toBeVisible();
+    await expect(page.getByText('confirmed plan', { exact: true })).toBeVisible();
+
+    await page.goto(`/transactions?month=${monthPlus(1)}`);
+    await expect(page.getByText('Future insurance', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Expected reimbursement', { exact: true })).toHaveCount(0);
+});
+
+test('planned form errors stay next to the field and preserve input', async ({ page }) => {
+    await page.goto('/planned-transactions');
+    await page.locator('#create-description').fill('Keep this description');
+    await page.locator('#create-amount').fill('0');
+    await page.locator('#create-planned-date').fill(`${monthPlus(1)}-15`);
+    await page.locator('#create-budget').selectOption({ label: 'Groceries' });
+    await page.locator('#create-amount').evaluate((input) => { input.form.noValidate = true; });
+    await page.getByRole('button', { name: 'Add to plan', exact: true }).click();
+
+    await expect(page.locator('#create-amount-error')).toBeVisible();
+    await expect(page.locator('#create-description')).toHaveValue('Keep this description');
+    await expect(page.locator('#create-amount')).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#create-amount')).toHaveAttribute('aria-describedby', 'create-amount-error');
+    await audit(page, 'planned transactions validation error');
+});
+
 test('dashboard uses one month and provides chart data tables', async ({ page }) => {
     await page.goto(`/?month=${month}`, { waitUntil: 'networkidle' });
     await expect(page.locator('#envelope-chart')).toBeVisible();
@@ -232,6 +283,7 @@ test('pages reflow without horizontal overflow at 320px', async ({ page }) => {
         '/budgets',
         `/budgets/1?month=${month}`,
         `/transactions?month=${month}`,
+        '/planned-transactions',
         '/profile',
         '/category-rules',
         '/bank-accounts/create',

@@ -184,7 +184,7 @@ class TransactionController extends Controller
      */
     private function ownTransactions()
     {
-        return Transaction::where(function ($q) {
+        return Transaction::completed()->where(function ($q) {
             $q->whereHas('budget', function ($b) {
                 $b->where('user_id', Auth::id());
             })->orWhereHas('bankAccount', function ($a) {

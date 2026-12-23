@@ -51,3 +51,47 @@ Transaction::create([
     'amount' => 1200,
     'description' => 'December rent',
 ]);
+
+$futureDate = now()->addMonth()->startOfMonth()->addDays(14);
+Transaction::create([
+    'budget_id' => $rent->id,
+    'date' => $futureDate,
+    'planned_date' => $futureDate,
+    'amount' => 800,
+    'description' => 'Future insurance',
+    'status' => Transaction::STATUS_PENDING,
+    'transaction_type' => Transaction::TYPE_DEBIT,
+    'is_credit' => false,
+]);
+Transaction::create([
+    'budget_id' => $groceries->id,
+    'date' => $futureDate->copy()->addDay(),
+    'planned_date' => $futureDate->copy()->addDay(),
+    'amount' => 45,
+    'description' => 'Expected reimbursement',
+    'status' => Transaction::STATUS_PENDING,
+    'transaction_type' => Transaction::TYPE_REFUND,
+    'is_credit' => true,
+]);
+Transaction::create([
+    'budget_id' => $rent->id,
+    'date' => now()->subDays(3),
+    'planned_date' => now()->subDays(3),
+    'amount' => 60,
+    'description' => 'Overdue planned bill',
+    'status' => Transaction::STATUS_PENDING,
+    'transaction_type' => Transaction::TYPE_DEBIT,
+    'is_credit' => false,
+]);
+$confirmedDate = now()->subMonth()->startOfMonth()->addDays(10);
+Transaction::create([
+    'budget_id' => $rent->id,
+    'date' => $confirmedDate,
+    'planned_date' => $confirmedDate->copy()->subDays(2),
+    'actual_date' => $confirmedDate,
+    'amount' => 95,
+    'description' => 'Previous confirmed bill',
+    'status' => Transaction::STATUS_COMPLETED,
+    'transaction_type' => Transaction::TYPE_DEBIT,
+    'is_credit' => false,
+]);

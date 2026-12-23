@@ -335,6 +335,10 @@ class McpServer
             'budget_id' => $transaction->budget_id,
             'budget_name' => $transaction->budget?->name,
             'date' => $transaction->date->format('Y-m-d'),
+            'status' => $transaction->status,
+            'transaction_type' => $transaction->transaction_type,
+            'planned_date' => $transaction->planned_date?->format('Y-m-d'),
+            'actual_date' => $transaction->actual_date?->format('Y-m-d'),
             'amount' => $amount,
             'is_credit' => (bool) $transaction->is_credit,
             'net_amount' => $transaction->is_credit ? $amount : -$amount,
@@ -648,7 +652,7 @@ class McpServer
 
     private function ownTransactionsQuery(User $user)
     {
-        return Transaction::where(function ($q) use ($user) {
+        return Transaction::completed()->where(function ($q) use ($user) {
             $q->whereHas('budget', fn ($budget) => $budget->where('user_id', $user->id))
                 ->orWhereHas('bankAccount', fn ($account) => $account->where('user_id', $user->id));
         });

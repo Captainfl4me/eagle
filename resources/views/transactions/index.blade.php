@@ -8,9 +8,12 @@
             <h1 class="page-title">Transactions</h1>
             <p class="help">Review, categorize and edit your monthly activity.</p>
         </div>
-        @if ($budgets->isNotEmpty())
-            <button type="button" data-modal-open="add-transaction-modal" class="btn-primary self-start sm:self-auto" aria-haspopup="dialog">Add transaction</button>
-        @endif
+        <div class="flex flex-wrap gap-2 self-start sm:self-auto">
+            <a href="{{ route('planned-transactions.index') }}" class="btn-secondary">Plan ahead</a>
+            @if ($budgets->isNotEmpty())
+                <button type="button" data-modal-open="add-transaction-modal" class="btn-primary" aria-haspopup="dialog">Add transaction</button>
+            @endif
+        </div>
     </div>
 
     <nav aria-label="Transaction months" class="mb-6 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
@@ -85,6 +88,9 @@
                             <p class="mt-1 text-sm text-muted">{{ $t->date->format('M j, Y') }} · {{ $t->budget?->name ?? 'Uncategorized' }}</p>
                             @if ($t->bank_account_id)
                                 <span class="badge mt-2">synced</span>
+                            @endif
+                            @if ($t->planned_date)
+                                <a href="{{ route('planned-transactions.index', ['status' => 'completed']) }}" class="badge mt-2 border-primary/40 text-primary">confirmed plan</a>
                             @endif
                         </div>
                         <p class="shrink-0 text-lg {{ $t->is_credit ? 'amount-positive' : 'amount-negative' }}">{{ $t->is_credit ? \App\Support\Money::format($t->amount, true) : \App\Support\Money::format(-$t->amount) }}</p>

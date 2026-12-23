@@ -324,6 +324,47 @@ class McpServerTest extends TestCase
         $this->assertSame([], $re['payload']['reallocations']);
     }
 
+    public function test_mcp_hides_pending_planned_transactions_and_exposes_confirmed_plan_metadata()
+    {
+        $pending = Transaction::create([
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-01-20',
+            'planned_date' => '2024-01-20',
+            'amount' => 30,
+            'description' => 'Pending plan',
+            'status' => Transaction::STATUS_PENDING,
+            'transaction_type' => Transaction::TYPE_DEBIT,
+        ]);
+        $confirmed = Transaction::create([
+            'budget_id' => $this->groceries->id,
+            'date' => '2024-01-21',
+            'planned_date' => '2024-01-20',
+            'actual_date' => '2024-01-21',
+            'amount' => 40,
+            'description' => 'Confirmed plan',
+            'status' => Transaction::STATUS_COMPLETED,
+            'transaction_type' => Transaction::TYPE_REFUND,
+            'is_credit' => true,
+        ]);
+
+        $result = $this->callTool($this->readToken, 'list_transactions', ['month' => '2024-01']);
+
+        $this->assertFalse($result['isError']);
+        $this->assertCount(1, $result['payload']['transactions']);
+        $this->assertSame($confirmed->id, $result['payload']['transactions'][0]['id']);
+        $this->assertSame(Transaction::STATUS_COMPLETED, $result['payload']['transactions'][0]['status']);
+        $this->assertSame(Transaction::TYPE_REFUND, $result['payload']['transactions'][0]['transaction_type']);
+        $this->assertSame('2024-01-20', $result['payload']['transactions'][0]['planned_date']);
+        $this->assertSame('2024-01-21', $result['payload']['transactions'][0]['actual_date']);
+
+        $update = $this->callTool($this->fullToken, 'update_transaction', [
+            'transaction_id' => $pending->id,
+            'amount' => 35,
+        ]);
+        $this->assertTrue($update['isError']);
+        $this->assertSame(30.0, (float) $pending->fresh()->amount);
+    }
+
     public function test_read_only_token_cannot_use_write_tools()
     {
         $transaction = Transaction::create([

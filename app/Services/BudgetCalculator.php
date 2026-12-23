@@ -41,7 +41,7 @@ class BudgetCalculator
     {
         $realized = [];
 
-        foreach ($budget->transactions()->get(['date', 'amount', 'is_credit']) as $transaction) {
+        foreach ($budget->transactions()->completed()->get(['date', 'amount', 'is_credit']) as $transaction) {
             $ym = $transaction->date->format('Y-m');
             $signed = $transaction->is_credit ? -(float) $transaction->amount : (float) $transaction->amount;
             $realized[$ym] = ($realized[$ym] ?? 0.0) + $signed;

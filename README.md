@@ -6,10 +6,11 @@ Eagle is a Laravel 13 personal budget management web app. Users register, log in
 
 - **Auth**: register (unique `username`, password min 8 chars + confirmation), login/logout, session-based. No email field — accounts are keyed by `username`.
 - **Profile**: view username, change password with current-password verification, manage MCP tokens and bank accounts.
-- **Budgets**: create budgets with a starting month and `start_amount` (initial envelope balance); list, view, and delete budgets; record budgeted amounts per month (pre-filled with the previous month's value) — realized amounts are computed on the fly from categorized transactions.
+- **Budgets**: create budgets with a starting month and `start_amount` (initial envelope balance); list, view, and delete budgets; record budgeted amounts per month (pre-filled with the previous month's value) — realized amounts are computed on the fly from categorized completed transactions.
 - **Reallocations / borrowing**: move money between budgets of the same user, persisted as a month-specific ledger, with a computed per-month envelope and aggregate net-borrowed metric.
 - **Dashboard**: selected-month summary at `/`, with signed envelope and cash-flow charts, data-table alternatives, and actionable envelope-positivity alerts.
-- **Transactions**: monthly transaction list at `/transactions` with read-first rows, disclosed editing, filters, and manual add/edit/delete. Categorized transactions drive realized amounts.
+- **Transactions**: monthly transaction list at `/transactions` with read-first rows, disclosed editing, filters, and manual add/edit/delete. Categorized completed transactions drive realized amounts.
+- **Planned transactions**: a dedicated `/planned-transactions` page for future debits, credits, and refunds. Pending movements stay out of realized totals; confirm the actual date when money moves, or reopen a confirmed movement if plans change. Includes overdue highlighting, signed totals, and status/type/budget filters.
 - **Category rules**: auto-categorize synced transactions by name pattern (e.g. "super u" → Food), managed at `/category-rules`.
 - **Bank sync (optional)**: bank accounts managed on the profile page, synced via [woob](https://woob.dev) (`boobank`) through a background job with live progress counter and adaptive early stopping. Imported transactions are deduplicated and arrive uncategorized (unless a category rule matches).
 - **UI**: shared Blade layouts styled with Tailwind CSS 4, responsive navigation, accessible forms and native dialogs, visible validation feedback, WCAG AA color tokens, and self-hosted Instrument Sans.
@@ -201,7 +202,7 @@ app/Services/            BudgetCalculator, BankSyncService, WoobClient,
                          CategoryRuleService, McpServer
 app/Support/             Money (localized amount and currency formatting)
 app/Http/Controllers/    Login, Register, Profile, Dashboard, Budget, Reallocation,
-                         Transaction, BankAccount, CategoryRule, Mcp, McpToken
+                         Transaction, PlannedTransaction, BankAccount, CategoryRule, Mcp, McpToken
 app/Http/Middleware/     SecurityHeaders, AuthenticateMcpToken
 app/Jobs/                SyncBankAccount
 app/Console/Commands/    BankSyncCommand (bank:sync)
@@ -209,7 +210,7 @@ database/migrations/     users, budgets, budget_months, reallocations, transacti
                          bank_accounts, category_rules, mcp_tokens
 database/factories/      User, Budget, BudgetMonth, Reallocation, BankAccount
 resources/views/         layouts/, partials/, login, register, profile, dashboard,
-                         budgets/, reallocations/, transactions/, bank-accounts/,
+                         budgets/, reallocations/, transactions/, planned-transactions/, bank-accounts/,
                          category-rules/, errors/, welcome
 routes/web.php           All HTTP routes (web + MCP endpoint)
 tests/Unit/              Money, auth, calculator, woob, bank sync, category rules
@@ -224,5 +225,5 @@ docs/                    FEATURES.md, MCP.md, API.md
 - Budgets are owned by a user (`User hasMany Budget`); months are keyed by a `date` (no day).
 - The envelope (`start_amount`) is the offset when summing monthly cash flow; it should stay non-negative.
 - Reallocations are month-specific (one row per `(recipient, source, month)`, amounts never repaid); the envelope and net-borrowed metric are computed on the fly — nothing is stored.
-- Realized amounts are computed from categorized transactions (debits minus credits), never stored.
+- Realized amounts are computed from categorized **completed** transactions (debits minus credits), never stored. Pending planned movements are excluded until confirmed with an actual date.
 - Backlog (designed, not yet implemented): budget sharing.

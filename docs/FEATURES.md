@@ -86,15 +86,16 @@ All money metrics are computed on the fly in `app/Services/BudgetCalculator.php`
 
 ### 3.1 Realized amount (per month)
 
-Realized amounts are computed from the transactions categorized into the budget:
+Realized amounts are computed from the **completed** transactions categorized into the budget:
 
 ```
-realized(month) = Σ(debits) − Σ(credits)
+realized(month) = Σ(completed debits) − Σ(completed credits)
 ```
 
 - **Debits** (`is_credit = false`) count **positively** (money spent).
 - **Credits** (`is_credit = true`, refunds/income) count **negatively** (money coming back).
-- Months without transactions have a realized amount of `0`.
+- Pending planned movements are excluded until the user confirms them. Confirmation synchronizes `date` with `actual_date`, so the movement is realized in the actual month, not merely the planned month.
+- Months without completed transactions have a realized amount of `0`.
 
 Implemented in `BudgetCalculator::realizedByMonth()` — returns a map `Y-m => float`.
 
@@ -198,7 +199,11 @@ Unique constraint: `unique(recipient_budget_id, source_budget_id, month)`.
 | `budget_id` | FK → budgets.id nullable | Category (null = uncategorized) |
 | `bank_account_id` | FK → bank_accounts.id nullable | Set for synced transactions |
 | `external_id` | string nullable | woob operation id (dedup key with bank_account_id) |
-| `date` | date | Transaction date (`Y-m-d`) |
+| `date` | date | Effective activity date: `actual_date` for confirmed plans, `planned_date` while pending, or the ordinary transaction date |
+| `planned_date` | date nullable | Expected date; non-null identifies a planned movement |
+| `actual_date` | date nullable | Date the money actually moved; null while pending |
+| `status` | string | `pending` or `completed` (default for ordinary/synced rows) |
+| `transaction_type` | string | `debit`, `credit`, or `refund` |
 | `amount` | decimal(15,2) | Always **> 0** (absolute value) |
 | `is_credit` | boolean | `true` = credit/refund, `false` = debit (default) |
 | `description` | string(255) nullable | |
@@ -211,10 +216,15 @@ Unique constraint: `unique(bank_account_id, external_id)` — prevents duplicate
 - A transaction is categorized against one of the user's existing budgets (the budget acts as the category). `budget_id` can be `null` (uncategorized).
 - `amount` is always stored as an **absolute positive value**; the `is_credit` flag carries the direction.
 - The **net amount** of a transaction is: `is_credit ? +amount : −amount`.
-- **Date is immutable** after creation (like reallocation months). Amount, description, budget, and `is_credit` can be edited.
+- **Date is immutable** on the ordinary monthly form (like reallocation months). Amount, description, budget, and `is_credit` can be edited. The dedicated planning form can change a planned movement's expected date and, once confirmed, its actual date.
+- Ordinary manual, bank-synced, and MCP-created transactions default to `status = completed`, `planned_date = null`, and `actual_date = date`. Their type is derived from `is_credit` unless explicitly supplied.
+- A planned movement starts as `pending`: `date = planned_date`, `actual_date = null`, and it is excluded from monthly activity, MCP transaction reads, and realized calculations.
+- Confirming a planned movement sets `status = completed`, stores the user-supplied `actual_date`, and synchronizes `date` to that actual date. The same database row then appears in monthly activity and realized calculations once; no second transaction is created.
+- Reopening a confirmed movement restores `status = pending`, clears `actual_date`, restores `date = planned_date`, and removes it from realized calculations.
+- `debit` movements have a negative signed tracking amount; `credit` and `refund` movements have a positive one. For budget realized spending, the existing convention remains debits positive and credits/refunds negative.
 - A transaction's budget must belong to the authenticated user.
 - Deleting a budget cascades to its transactions (manual **and** synced ones categorized into it). Deleting a bank account **keeps** its synced transactions in the database and sets their `bank_account_id` to `null` (`nullOnDelete`). Categorized transactions remain visible via their budget; uncategorized ones are no longer matched by owner-scoped queries (they stay in the database but disappear from the UI).
-- Categorized transactions drive realized amounts and computed metrics; they never mutate stored budgeted amounts.
+- Categorized completed transactions drive realized amounts and computed metrics; they never mutate stored budgeted amounts.
 
 ### Monthly list page (`/transactions`)
 
@@ -223,6 +233,17 @@ Unique constraint: `unique(bank_account_id, external_id)` — prevents duplicate
 - Shows the month **net total**: `Σ(credits) − Σ(debits)`.
 - Rows use read mode by default and disclose editing on demand (progressive disclosure).
 - Synced transactions carry a "synced" badge.
+- Only completed rows are listed. A confirmed planned row carries a "confirmed plan" link back to the planning page; pending rows never appear here.
+
+### Planned transaction page (`/planned-transactions`)
+
+- The creation form offers **Debit**, **Credit**, and **Refund** radio cards, an optional description, a positive amount, an expected date (tomorrow by default), and one of the user's budgets.
+- Pending and confirmed movements are separated into **Needs confirmation** and **Confirmed movements** sections. Overdue pending rows are explicitly labelled.
+- Summary cards show counts and signed net amounts for the current filtered view. Debits are negative; credits and refunds are positive.
+- Status, type, and budget filters are preserved after create, edit, confirm, reopen, and delete actions.
+- Confirmation is a progressive-disclosure form with an actual date defaulting to today. Editing is also disclosed rather than showing every form at once.
+- Validation errors stay beside the relevant field, preserve entered values, identify the invalid control with `aria-invalid`/`aria-describedby`, and reopen only the relevant edit/confirmation disclosure.
+- Every query and mutation is scoped to the authenticated user's budgets. Foreign transaction and budget IDs return 404 or a validation error as appropriate.
 
 ---
 
@@ -365,6 +386,8 @@ The dashboard (`/`) shows a summary for one explicitly selected month (`?month=Y
 ---
 
 ## 9. MCP Server
+
+MCP transaction reads use the same completed-only scope as the web monthly list. Pending planned movements are hidden; confirmed planned movements include `status`, `transaction_type`, `planned_date`, and `actual_date` in their serialized representation. Ordinary MCP creation remains an immediate completed debit/credit; planning and confirmation are web workflows.
 
 A built-in [Model Context Protocol](https://modelcontextprotocol.io) server at `POST /mcp` lets each user connect an AI agent to their account. See **[MCP.md](MCP.md)** for the full tool reference.
 

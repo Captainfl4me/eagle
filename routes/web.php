@@ -7,6 +7,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\LoginController;
 use App\Http\Controllers\McpController;
 use App\Http\Controllers\McpTokenController;
+use App\Http\Controllers\PlannedTransactionController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ReallocationController;
 use App\Http\Controllers\RegisterController;
@@ -69,6 +70,13 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/transactions', [TransactionController::class, 'store'])->name('transactions.store');
     Route::patch('/transactions/{transaction}', [TransactionController::class, 'update'])->name('transactions.update');
     Route::delete('/transactions/{transaction}', [TransactionController::class, 'destroy'])->name('transactions.destroy');
+
+    Route::get('/planned-transactions', [PlannedTransactionController::class, 'index'])->name('planned-transactions.index');
+    Route::post('/planned-transactions', [PlannedTransactionController::class, 'store'])->name('planned-transactions.store');
+    Route::patch('/planned-transactions/{transaction}', [PlannedTransactionController::class, 'update'])->name('planned-transactions.update');
+    Route::delete('/planned-transactions/{transaction}', [PlannedTransactionController::class, 'destroy'])->name('planned-transactions.destroy');
+    Route::post('/planned-transactions/{transaction}/complete', [PlannedTransactionController::class, 'complete'])->name('planned-transactions.complete');
+    Route::post('/planned-transactions/{transaction}/reopen', [PlannedTransactionController::class, 'reopen'])->name('planned-transactions.reopen');
 
     // Category rule routes (protected by auth): auto-categorization of synced
     // transactions by name, e.g. "super u" → Food. Managed from /category-rules.

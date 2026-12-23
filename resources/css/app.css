@@ -172,6 +172,10 @@
         @apply mt-1.5 text-sm font-medium text-danger;
     }
 
+    .input[aria-invalid='true'] {
+        border-color: var(--theme-danger);
+    }
+
     .link {
         @apply rounded-sm font-medium text-primary underline decoration-primary/50 underline-offset-4 hover:decoration-primary;
     }

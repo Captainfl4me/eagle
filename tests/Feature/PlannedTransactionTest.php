@@ -292,7 +292,7 @@ class PlannedTransactionTest extends TestCase
             ->assertSee('Movement type')
             ->assertSee('Planned date')
             ->assertSee('Confirm movement')
-            ->assertSee('Not included in realized totals.');
+            ->assertSee('Pending movements stay out of realized totals.');
 
         $content = $response->getContent();
         $this->assertStringContainsString('for="create-description"', $content);

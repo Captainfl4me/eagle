@@ -47,10 +47,6 @@ class PlannedTransactionController extends Controller
             'type' => $type,
             'budgetFilter' => $budgetFilter,
             'hasFilters' => $status !== 'all' || $type !== 'all' || $budgetFilter !== null,
-            'pendingTotal' => $pending->sum(fn (Transaction $transaction) => $transaction->signedAmount()),
-            'completedTotal' => $completed->sum(fn (Transaction $transaction) => $transaction->signedAmount()),
-            'pendingCount' => $pending->count(),
-            'completedCount' => $completed->count(),
         ]);
     }
 

@@ -31,21 +31,6 @@
             </section>
 
             <div class="min-w-0">
-                <section aria-label="Planned transaction summary" class="mb-6 grid gap-4 sm:grid-cols-2">
-                    <div class="card">
-                        <h2 class="text-sm font-medium text-muted">Pending {{ $hasFilters ? 'in this view' : '' }}</h2>
-                        <p class="mt-2 text-2xl font-bold">{{ $pendingCount }} <span class="text-base font-medium">{{ \Illuminate\Support\Str::plural('movement', $pendingCount) }}</span></p>
-                        <p class="mt-1 text-lg {{ $pendingTotal < 0 ? 'amount-negative' : ($pendingTotal > 0 ? 'amount-positive' : '') }}">{{ \App\Support\Money::format($pendingTotal, true) }}</p>
-                        <p class="help">Not included in realized totals. Debits are negative; credits and refunds are positive.</p>
-                    </div>
-                    <div class="card">
-                        <h2 class="text-sm font-medium text-muted">Confirmed {{ $hasFilters ? 'in this view' : '' }}</h2>
-                        <p class="mt-2 text-2xl font-bold">{{ $completedCount }} <span class="text-base font-medium">{{ \Illuminate\Support\Str::plural('movement', $completedCount) }}</span></p>
-                        <p class="mt-1 text-lg {{ $completedTotal < 0 ? 'amount-negative' : ($completedTotal > 0 ? 'amount-positive' : '') }}">{{ \App\Support\Money::format($completedTotal, true) }}</p>
-                        <p class="help">Included in realized totals. Debits are negative; credits and refunds are positive.</p>
-                    </div>
-                </section>
-
                 <form method="GET" action="{{ route('planned-transactions.index') }}" class="card mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-label="Filter planned transactions">
                     <div>
                         <label for="filter-status" class="label">Status</label>

@@ -244,7 +244,6 @@ Unique constraints: `unique(bank_account_id, external_id)` prevents duplicate im
 
 - The creation form offers **Debit**, **Credit**, and **Refund** radio cards, an optional description, a positive amount, an expected date (tomorrow by default), and one of the user's budgets.
 - Pending and confirmed movements are separated into **Needs confirmation** and **Confirmed movements** sections. Overdue pending rows are explicitly labelled and show available manual and bank-synced match suggestions beneath them.
-- Summary cards show counts and signed net amounts for the current filtered view. Debits are negative; credits and refunds are positive.
 - Status, type, and budget filters are preserved after create, edit, confirm, reopen, and delete actions.
 - Manual confirmation is a progressive-disclosure form with an actual date defaulting to today. Each suggestion is a button showing the actual transaction's description, date, category, amount, and manual/synced origin; clicking it closes the plan with that row. A confirmed matched plan links back to the actual row and explains that it is counted once. Editing is also disclosed rather than showing every form at once.
 - Validation errors stay beside the relevant field, preserve entered values, identify the invalid control with `aria-invalid`/`aria-describedby`, and reopen only the relevant edit/confirmation disclosure.

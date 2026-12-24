@@ -81,10 +81,14 @@ RUN mkdir -p storage/framework/{cache,sessions,views} storage/logs bootstrap/cac
 #
 # Set APP_URL to your public https:// URL when serving over https: in
 # production, Laravel then forces https for all generated URLs.
+#
+# APP_CURRENCY: ISO currency code for money formatting and symbols
+# (USD => $, EUR => €, GBP => £). Override at runtime with -e APP_CURRENCY=EUR.
 ENV APP_NAME=Eagle \
     APP_ENV=production \
     APP_DEBUG=false \
     APP_URL=http://localhost \
+    APP_CURRENCY=USD \
     DB_CONNECTION=sqlite \
     DB_DATABASE=/data/eagle.sqlite \
     SESSION_DRIVER=file \

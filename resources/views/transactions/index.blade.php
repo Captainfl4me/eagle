@@ -17,9 +17,9 @@
     </div>
 
     <nav aria-label="Transaction months" class="mb-6 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
-        <a href="{{ route('transactions.index', array_filter(['month' => $prevMonth, 'filter' => $uncategorizedOnly ? 'uncategorized' : null, 'budget' => $budgetFilter?->id])) }}" class="btn-secondary px-3" aria-label="Previous month, {{ \Carbon\Carbon::parse($prevMonth.'-01')->format('F Y') }}">←</a>
+        <a href="{{ route('transactions.index', array_filter(['month' => $prevMonth, 'filter' => $uncategorizedOnly ? 'uncategorized' : null, 'budget' => $budgetFilter?->id])) }}" class="btn-secondary px-3" aria-label="Previous month, {{ \Carbon\Carbon::parse($prevMonth.'-01')->format('F Y') }}">← <span class="sm:sr-only lg:not-sr-only">{{ \Carbon\Carbon::parse($prevMonth.'-01')->format('M Y') }}</span></a>
         <h2 class="text-center text-lg font-semibold">{{ \Carbon\Carbon::parse($month.'-01')->format('F Y') }}</h2>
-        <a href="{{ route('transactions.index', array_filter(['month' => $nextMonth, 'filter' => $uncategorizedOnly ? 'uncategorized' : null, 'budget' => $budgetFilter?->id])) }}" class="btn-secondary px-3" aria-label="Next month, {{ \Carbon\Carbon::parse($nextMonth.'-01')->format('F Y') }}">→</a>
+        <a href="{{ route('transactions.index', array_filter(['month' => $nextMonth, 'filter' => $uncategorizedOnly ? 'uncategorized' : null, 'budget' => $budgetFilter?->id])) }}" class="btn-secondary px-3" aria-label="Next month, {{ \Carbon\Carbon::parse($nextMonth.'-01')->format('F Y') }}"><span class="sm:sr-only lg:not-sr-only">{{ \Carbon\Carbon::parse($nextMonth.'-01')->format('M Y') }}</span> →</a>
     </nav>
 
     <section aria-label="Transaction filters" class="card mb-6 space-y-4">

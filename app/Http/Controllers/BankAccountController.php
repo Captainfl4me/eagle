@@ -27,7 +27,7 @@ class BankAccountController extends Controller
                     'id' => $account->id,
                     'status' => $account->sync_status,
                     'result' => $account->sync_result,
-                    'synced_at' => $account->last_synced_at?->format('M j, Y H:i'),
+                    'synced_at' => $account->last_synced_at?->translatedFormat(__('common.date_time_format')),
                     'claim_stale' => $account->syncClaimIsStale(),
                 ];
             }),
@@ -78,7 +78,7 @@ class BankAccountController extends Controller
                 $id = $entry['id'];
                 if (str_starts_with($id, '-') || ! preg_match('/^[A-Za-z0-9_.@-]+$/', $id)) {
                     return redirect()->back()
-                        ->withErrors(['account_selection' => "Invalid account id: {$id}"])
+                        ->withErrors(['account_selection' => __('messages.invalid_account_id', ['id' => $id])])
                         ->withInput();
                 }
                 $label = isset($entry['label']) && is_string($entry['label']) ? trim($entry['label']) : '';
@@ -87,7 +87,7 @@ class BankAccountController extends Controller
         }
         if ($accounts === []) {
             return redirect()->back()
-                ->withErrors(['account_selection' => 'Select at least one account.'])
+                ->withErrors(['account_selection' => __('messages.select_one_account')])
                 ->withInput();
         }
 
@@ -121,13 +121,13 @@ class BankAccountController extends Controller
 
         if ($created === 0) {
             return redirect()->back()
-                ->withErrors(['account_selection' => 'These bank accounts are already registered.'])
+                ->withErrors(['account_selection' => __('messages.accounts_already_registered')])
                 ->withInput();
         }
 
-        $status = "Added {$created} bank account".($created > 1 ? 's' : '').'.';
+        $status = trans_choice('messages.bank_account_added', $created, ['count' => $created]);
         if ($skipped > 0) {
-            $status .= " {$skipped} already registered.";
+            $status .= ' '.trans_choice('messages.bank_account_skipped', $skipped, ['count' => $skipped]);
         }
 
         return redirect()->route('profile')->with('status', $status);
@@ -157,7 +157,7 @@ class BankAccountController extends Controller
         $account->update(['name' => $data['name']]);
 
         return redirect()->route('profile')
-            ->with('status', 'Bank account renamed.');
+            ->with('status', __('messages.bank_account_renamed'));
     }
 
     /**
@@ -169,7 +169,7 @@ class BankAccountController extends Controller
         $account->delete();
 
         return redirect()->route('profile')
-            ->with('status', 'Bank account removed.');
+            ->with('status', __('messages.bank_account_removed'));
     }
 
     /**
@@ -184,13 +184,13 @@ class BankAccountController extends Controller
         // tabs, or a CLI/cron run cannot overlap another attempt on this account.
         if (! BankAccount::claimSync($account->id)) {
             return redirect()->route('profile')
-                ->with('status', "A sync is already in progress for this bank account ({$account->name}).");
+                ->with('status', __('messages.sync_already_in_progress', ['name' => $account->name]));
         }
 
         SyncBankAccount::dispatch($account->id);
 
         return redirect()->route('profile')
-            ->with('status', "Sync queued for “{$account->name}”.");
+            ->with('status', __('messages.sync_queued', ['name' => $account->name]));
     }
 
     /**
@@ -257,11 +257,11 @@ class BankAccountController extends Controller
             }
             $pos = strpos($line, '=');
             if ($pos === false) {
-                throw ValidationException::withMessages(['extra_options' => "Invalid line (expected key=value): {$line}"]);
+                throw ValidationException::withMessages(['extra_options' => __('messages.invalid_option_line', ['line' => $line])]);
             }
             $key = trim(substr($line, 0, $pos));
             if (! preg_match('/^[A-Za-z0-9_]+$/', $key)) {
-                throw ValidationException::withMessages(['extra_options' => "Invalid option name: {$key}"]);
+                throw ValidationException::withMessages(['extra_options' => __('messages.invalid_option_name', ['key' => $key])]);
             }
             $options[$key] = trim(substr($line, $pos + 1));
         }

@@ -44,12 +44,12 @@ class ReallocationController extends Controller
         $source = Budget::where('user_id', Auth::id())->find($data['source_budget_id']);
         if (! $source) {
             return redirect()->back()
-                ->withErrors(['source_budget_id' => 'The selected source budget is invalid.'])
+                ->withErrors(['source_budget_id' => __('messages.source_budget_invalid')])
                 ->withInput();
         }
         if ($source->id === $recipient->id) {
             return redirect()->back()
-                ->withErrors(['source_budget_id' => 'Cannot reallocate within the same budget.'])
+                ->withErrors(['source_budget_id' => __('messages.reallocate_same_budget')])
                 ->withInput();
         }
 
@@ -62,7 +62,7 @@ class ReallocationController extends Controller
             ->exists();
         if ($exists) {
             return redirect()->back()
-                ->withErrors(['amount' => 'A reallocation from this source already exists for that month. Edit it instead.'])
+                ->withErrors(['amount' => __('messages.reallocation_exists')])
                 ->withInput();
         }
 
@@ -79,11 +79,11 @@ class ReallocationController extends Controller
             ]);
         } catch (UniqueConstraintViolationException) {
             return redirect()->back()
-                ->withErrors(['amount' => 'A reallocation from this source already exists for that month. Edit it instead.'])
+                ->withErrors(['amount' => __('messages.reallocation_exists')])
                 ->withInput();
         }
 
-        return redirect()->route('budgets.show', ['id' => $recipient->id, 'month' => $data['month']])->with('status', 'Transfer added.');
+        return redirect()->route('budgets.show', ['id' => $recipient->id, 'month' => $data['month']])->with('status', __('messages.transfer_added'));
     }
 
     /**
@@ -107,7 +107,7 @@ class ReallocationController extends Controller
             'amount' => $data['amount'],
         ]);
 
-        return redirect()->route('budgets.show', ['id' => $budget->id, 'month' => $data['month'] ?? $reallocation->month->format('Y-m')])->with('status', 'Transfer updated.');
+        return redirect()->route('budgets.show', ['id' => $budget->id, 'month' => $data['month'] ?? $reallocation->month->format('Y-m')])->with('status', __('messages.transfer_updated'));
     }
 
     /**
@@ -128,7 +128,7 @@ class ReallocationController extends Controller
 
         $reallocation->delete();
 
-        return redirect()->route('budgets.show', ['id' => $budget->id, 'month' => $data['month'] ?? $reallocation->month->format('Y-m')])->with('status', 'Transfer deleted.');
+        return redirect()->route('budgets.show', ['id' => $budget->id, 'month' => $data['month'] ?? $reallocation->month->format('Y-m')])->with('status', __('messages.transfer_deleted'));
     }
 
     /**

@@ -1,14 +1,14 @@
 @extends('layouts.app')
 
-@section('title', 'Rename bank account')
+@section('title', __('bank_accounts.edit.title'))
 
 @section('content')
     <div class="mx-auto max-w-2xl">
-        <a href="{{ route('profile') }}" class="link text-sm">← Profile</a>
+        <a href="{{ route('profile') }}" class="link text-sm">{{ __('bank_accounts.edit.back') }}</a>
         <div class="page-header mt-4">
             <div>
-                <h1 class="page-title">Rename Bank Account</h1>
-                <p class="help">“{{ $account->name }}” (woob: {{ $account->backend }} · account {{ $account->account_id }})</p>
+                <h1 class="page-title">{{ __('bank_accounts.edit.heading') }}</h1>
+                <p class="help">{{ __('bank_accounts.edit.subtitle', ['name' => $account->name, 'backend' => $account->backend, 'id' => $account->account_id]) }}</p>
             </div>
         </div>
 
@@ -16,13 +16,13 @@
             @csrf
             @method('PATCH')
             <div>
-                <label for="name" class="label">Label</label>
-                <input type="text" name="name" id="name" value="{{ old('name', $account->name) }}" placeholder="e.g., Everyday checking" required maxlength="255" class="input" @if ($errors->has('name')) aria-describedby="name-error" @endif aria-invalid="{{ $errors->has('name') ? 'true' : 'false' }}">
+                <label for="name" class="label">{{ __('bank_accounts.edit.label') }}</label>
+                <input type="text" name="name" id="name" value="{{ old('name', $account->name) }}" placeholder="{{ __('bank_accounts.edit.label_placeholder') }}" required maxlength="255" class="input" @if ($errors->has('name')) aria-describedby="name-error" @endif aria-invalid="{{ $errors->has('name') ? 'true' : 'false' }}">
                 @include('partials.field-error', ['field' => 'name'])
             </div>
             <div class="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-                <a href="{{ route('profile') }}" class="btn-secondary">Cancel</a>
-                <button type="submit" class="btn-primary">Save</button>
+                <a href="{{ route('profile') }}" class="btn-secondary">{{ __('common.actions.cancel') }}</a>
+                <button type="submit" class="btn-primary">{{ __('common.actions.save') }}</button>
             </div>
         </form>
     </div>

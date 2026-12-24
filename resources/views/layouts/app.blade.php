@@ -8,7 +8,7 @@
     @stack('head')
 </head>
 <body class="flex min-h-screen flex-col bg-background text-text antialiased">
-    <a href="#main-content" class="skip-link">Skip to main content</a>
+    <a href="#main-content" class="skip-link">{{ __('common.skip_to_content') }}</a>
     @include('partials.header')
     <main id="main-content" class="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8" tabindex="-1">
         @include('partials.flash')

@@ -56,7 +56,7 @@ class PlannedTransactionController extends Controller
         $budget = $this->ownBudget($data['budget_id']);
 
         if (! $budget) {
-            return $this->validationRedirect($request, 'budget_id', 'The selected budget is invalid.', 'storePlannedTransaction');
+            return $this->validationRedirect($request, 'budget_id', __('messages.budget_invalid'), 'storePlannedTransaction');
         }
 
         Transaction::create([
@@ -71,7 +71,7 @@ class PlannedTransactionController extends Controller
             'status' => Transaction::STATUS_PENDING,
         ]);
 
-        return $this->redirectToIndex($request, 'Planned transaction added. It is not included in realized totals yet.');
+        return $this->redirectToIndex($request, __('messages.planned_added'));
     }
 
     public function update(Request $request, $id)
@@ -81,7 +81,7 @@ class PlannedTransactionController extends Controller
         $budget = $this->ownBudget($data['budget_id']);
 
         if (! $budget) {
-            return $this->validationRedirect($request, 'budget_id', 'The selected budget is invalid.', 'updatePlannedTransaction');
+            return $this->validationRedirect($request, 'budget_id', __('messages.budget_invalid'), 'updatePlannedTransaction');
         }
 
         $isCompleted = $transaction->status === Transaction::STATUS_COMPLETED;
@@ -102,7 +102,7 @@ class PlannedTransactionController extends Controller
             'is_credit' => $data['transaction_type'] !== Transaction::TYPE_DEBIT,
         ]);
 
-        return $this->redirectToIndex($request, 'Planned transaction updated.');
+        return $this->redirectToIndex($request, __('messages.planned_updated'));
     }
 
     public function complete(Request $request, $id)
@@ -121,7 +121,7 @@ class PlannedTransactionController extends Controller
             'matched_transaction_id' => null,
         ]);
 
-        return $this->redirectToIndex($request, 'Transaction confirmed. It is now included in realized totals.');
+        return $this->redirectToIndex($request, __('messages.planned_confirmed'));
     }
 
     public function matchTransaction(Request $request, $id)
@@ -138,12 +138,12 @@ class PlannedTransactionController extends Controller
             return $this->validationRedirect(
                 $request,
                 'matched_transaction_id',
-                $e->getMessage(),
+                __('messages.'.$e->getMessage()),
                 'matchPlannedTransaction'
             );
         }
 
-        return $this->redirectToIndex($request, 'Transaction matched and confirmed. The actual transaction is included in totals once.');
+        return $this->redirectToIndex($request, __('messages.planned_matched'));
     }
 
     public function reopen(Request $request, $id)
@@ -160,8 +160,8 @@ class PlannedTransactionController extends Controller
         ]);
 
         return $this->redirectToIndex($request, $wasMatched
-            ? 'Transaction moved back to pending. The matched actual transaction remains in your activity.'
-            : 'Transaction moved back to pending and removed from realized totals.');
+            ? __('messages.planned_reopened_matched')
+            : __('messages.planned_reopened'));
     }
 
     public function destroy(Request $request, $id)
@@ -171,8 +171,8 @@ class PlannedTransactionController extends Controller
         $transaction->delete();
 
         return $this->redirectToIndex($request, $wasMatched
-            ? 'Planned transaction deleted. The matched actual transaction was kept.'
-            : 'Planned transaction deleted.');
+            ? __('messages.planned_deleted_matched')
+            : __('messages.planned_deleted'));
     }
 
     private function validatedData(Request $request, string $bag): array

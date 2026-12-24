@@ -28,7 +28,7 @@ class BudgetMonthNavigationTest extends TestCase
         $response = $this->actingAs($user)->get(route('budgets.show', ['id' => $budget->id, 'month' => '2024-03']));
 
         $response->assertStatus(200);
-        $response->assertSee('aria-label="Budget months"', false);
+        $response->assertSee('aria-label="Choose a month"', false);
         $response->assertSee('aria-label="Previous month, February 2024"', false);
         $response->assertSee('aria-label="Next month, April 2024"', false);
         $response->assertSee('>Feb 2024</span>', false);

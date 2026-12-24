@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\AuthenticateMcpToken;
 use App\Http\Middleware\SecurityHeaders;
+use App\Http\Middleware\SetLocale;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -32,6 +33,10 @@ return Application::configure(basePath: dirname(__DIR__))
 
         // Defensive HTTP security headers on every response (CSP, X-Frame-Options, ...).
         $middleware->append(SecurityHeaders::class);
+
+        // Apply the session's display language (see LocaleController) on every
+        // web request, after the session is started.
+        $middleware->web(append: [SetLocale::class]);
 
         // Bearer-token authentication for the built-in MCP server endpoint.
         $middleware->alias([

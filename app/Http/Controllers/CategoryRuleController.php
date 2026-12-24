@@ -44,7 +44,7 @@ class CategoryRuleController extends Controller
         $budget = $this->validatedBudget($request);
         if ($budget === null) {
             return redirect()->route('category-rules.index')
-                ->withErrors(['budget_id' => 'The selected budget is invalid.'])
+                ->withErrors(['budget_id' => __('messages.budget_invalid')])
                 ->withInput();
         }
 
@@ -57,7 +57,7 @@ class CategoryRuleController extends Controller
         ]);
 
         return redirect()->route('category-rules.index')
-            ->with('status', 'Rule added.');
+            ->with('status', __('messages.rule_added'));
     }
 
     /**
@@ -70,7 +70,7 @@ class CategoryRuleController extends Controller
         $budget = $this->validatedBudget($request);
         if ($budget === null) {
             return redirect()->route('category-rules.index')
-                ->withErrors(['budget_id' => 'The selected budget is invalid.'])
+                ->withErrors(['budget_id' => __('messages.budget_invalid')])
                 ->withInput();
         }
 
@@ -82,7 +82,7 @@ class CategoryRuleController extends Controller
         ]);
 
         return redirect()->route('category-rules.index')
-            ->with('status', 'Rule updated.');
+            ->with('status', __('messages.rule_updated'));
     }
 
     /**
@@ -94,7 +94,7 @@ class CategoryRuleController extends Controller
         $rule->delete();
 
         return redirect()->route('category-rules.index')
-            ->with('status', 'Rule deleted.');
+            ->with('status', __('messages.rule_deleted'));
     }
 
     /**
@@ -106,7 +106,7 @@ class CategoryRuleController extends Controller
         $categorized = $rules->applyToUncategorized(Auth::user());
 
         return redirect()->route('category-rules.index')
-            ->with('status', $categorized.' transaction'.($categorized === 1 ? '' : 's').' newly categorized.');
+            ->with('status', trans_choice('messages.rules_applied', $categorized, ['count' => $categorized]));
     }
 
     /**

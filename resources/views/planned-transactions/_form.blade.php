@@ -17,12 +17,12 @@
     @include('planned-transactions._filter-inputs')
 
     <fieldset>
-        <legend class="label">Movement type</legend>
+        <legend class="label">{{ __('planned.form.type_legend') }}</legend>
         <div class="grid gap-2">
             @foreach ([
-                \App\Models\Transaction::TYPE_DEBIT => ['Debit', 'Money going out'],
-                \App\Models\Transaction::TYPE_CREDIT => ['Credit', 'Money coming in'],
-                \App\Models\Transaction::TYPE_REFUND => ['Refund', 'Money returned'],
+                \App\Models\Transaction::TYPE_DEBIT => [__('planned.types.debit'), __('planned.types.debit_description')],
+                \App\Models\Transaction::TYPE_CREDIT => [__('planned.types.credit'), __('planned.types.credit_description')],
+                \App\Models\Transaction::TYPE_REFUND => [__('planned.types.refund'), __('planned.types.refund_description')],
             ] as $value => [$label, $description])
                 <label for="{{ $prefix }}-type-{{ $value }}" class="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg border border-line p-3 text-sm hover:bg-surface-alt">
                     <input type="radio" name="transaction_type" id="{{ $prefix }}-type-{{ $value }}" value="{{ $value }}" @checked($selectedType === $value) required class="h-4 w-4 shrink-0 accent-[var(--color-primary)]">
@@ -39,8 +39,8 @@
     </fieldset>
 
     <div>
-        <label for="{{ $prefix }}-description" class="label">Description <span class="font-normal text-muted">(optional)</span></label>
-        <input type="text" name="description" id="{{ $prefix }}-description" value="{{ $fieldValue('description', $editing ? $transaction->description : '') }}" maxlength="255" class="input" placeholder="e.g. Rent, salary, or supplier refund" @if ($hasError('description')) aria-describedby="{{ $prefix }}-description-error" aria-invalid="true" @endif>
+        <label for="{{ $prefix }}-description" class="label">{{ __('common.labels.description') }} <span class="font-normal text-muted">{{ __('common.labels.optional') }}</span></label>
+        <input type="text" name="description" id="{{ $prefix }}-description" value="{{ $fieldValue('description', $editing ? $transaction->description : '') }}" maxlength="255" class="input" placeholder="{{ __('planned.form.description_placeholder') }}" @if ($hasError('description')) aria-describedby="{{ $prefix }}-description-error" aria-invalid="true" @endif>
         @if ($isOldForm)
             @include('partials.field-error', ['field' => 'description', 'bag' => $bag, 'id' => $prefix.'-description-error'])
         @endif
@@ -48,27 +48,27 @@
 
     <div class="grid gap-4 sm:grid-cols-2">
         <div>
-            <label for="{{ $prefix }}-amount" class="label">Amount ({{ config('app.currency') }})</label>
+            <label for="{{ $prefix }}-amount" class="label">{{ __('planned.form.amount', ['currency' => config('app.currency')]) }}</label>
             <input type="number" name="amount" id="{{ $prefix }}-amount" value="{{ $fieldValue('amount', $editing ? number_format((float) $transaction->amount, 2, '.', '') : '') }}" min="0.01" step="0.01" inputmode="decimal" required class="input" @if ($hasError('amount')) aria-describedby="{{ $prefix }}-amount-error" aria-invalid="true" @endif>
             @if ($isOldForm)
                 @include('partials.field-error', ['field' => 'amount', 'bag' => $bag, 'id' => $prefix.'-amount-error'])
             @endif
         </div>
         <div>
-            <label for="{{ $prefix }}-planned-date" class="label">Planned date</label>
+            <label for="{{ $prefix }}-planned-date" class="label">{{ __('planned.form.planned_date') }}</label>
             <input type="date" name="planned_date" id="{{ $prefix }}-planned-date" value="{{ $fieldValue('planned_date', $editing ? $transaction->planned_date->format('Y-m-d') : now()->addDay()->toDateString()) }}" required class="input" @if ($hasError('planned_date')) aria-describedby="{{ $prefix }}-planned-date-error" aria-invalid="true" @endif>
             @if ($isOldForm)
                 @include('partials.field-error', ['field' => 'planned_date', 'bag' => $bag, 'id' => $prefix.'-planned-date-error'])
             @endif
         </div>
     </div>
-    <p class="help -mt-2">Expected date; past dates are flagged as overdue.</p>
+    <p class="help -mt-2">{{ __('planned.form.planned_date_help') }}</p>
 
     @if ($editing && $transaction->status === \App\Models\Transaction::STATUS_COMPLETED)
         <div>
-            <label for="{{ $prefix }}-actual-date" class="label">Actual date</label>
+            <label for="{{ $prefix }}-actual-date" class="label">{{ __('planned.form.actual_date') }}</label>
             <input type="date" name="actual_date" id="{{ $prefix }}-actual-date" value="{{ $fieldValue('actual_date', $transaction->actual_date?->format('Y-m-d') ?? $transaction->date->format('Y-m-d')) }}" required class="input" @if ($transaction->matched_transaction_id !== null) readonly aria-readonly="true" @endif @if ($hasError('actual_date')) aria-describedby="{{ $prefix }}-actual-date-error" aria-invalid="true" @endif>
-            <p class="help">{{ $transaction->matched_transaction_id !== null ? 'This date comes from the matched actual transaction.' : 'Used for the monthly activity and realized budget totals.' }}</p>
+            <p class="help">{{ $transaction->matched_transaction_id !== null ? __('planned.form.actual_date_matched_help') : __('planned.form.actual_date_help') }}</p>
             @if ($isOldForm)
                 @include('partials.field-error', ['field' => 'actual_date', 'bag' => $bag, 'id' => $prefix.'-actual-date-error'])
             @endif
@@ -76,9 +76,9 @@
     @endif
 
     <div>
-        <label for="{{ $prefix }}-budget" class="label">Budget (category)</label>
+        <label for="{{ $prefix }}-budget" class="label">{{ __('common.labels.budget_category') }}</label>
         <select name="budget_id" id="{{ $prefix }}-budget" required class="input" @if ($hasError('budget_id')) aria-describedby="{{ $prefix }}-budget-error" aria-invalid="true" @endif>
-            <option value="" disabled @selected(! $fieldValue('budget_id', $editing ? $transaction->budget_id : null))>Select a budget</option>
+            <option value="" disabled @selected(! $fieldValue('budget_id', $editing ? $transaction->budget_id : null))>{{ __('common.labels.select_budget') }}</option>
             @foreach ($budgets as $budget)
                 <option value="{{ $budget->id }}" @selected($fieldValue('budget_id', $editing ? $transaction->budget_id : null) == $budget->id)>{{ $budget->name }}</option>
             @endforeach
@@ -88,5 +88,5 @@
         @endif
     </div>
 
-    <button type="submit" class="btn-primary w-full">{{ $editing ? 'Save changes' : 'Add to plan' }}</button>
+    <button type="submit" class="btn-primary w-full">{{ $editing ? __('common.actions.save_changes') : __('planned.form.submit') }}</button>
 </form>

@@ -32,8 +32,10 @@ class PlannedTransactionMatcher
 
     public function matchTransaction(Transaction $planned, int $transactionId, int $userId): Transaction
     {
+        // Exception messages are translation key suffixes (see lang/*/messages.php),
+        // translated by PlannedTransactionController when shown to the user.
         if (! $this->isOverduePending($planned)) {
-            throw new InvalidArgumentException('Only an overdue pending planned transaction can be matched.');
+            throw new InvalidArgumentException('match_not_overdue');
         }
 
         $actual = $this->candidatesQuery($planned, $userId)
@@ -41,7 +43,7 @@ class PlannedTransactionMatcher
             ->find($transactionId);
 
         if (! $actual) {
-            throw new InvalidArgumentException('The selected transaction is not an available match for this planned transaction.');
+            throw new InvalidArgumentException('match_not_available');
         }
 
         try {
@@ -54,7 +56,7 @@ class PlannedTransactionMatcher
                 ]);
             });
         } catch (UniqueConstraintViolationException) {
-            throw new InvalidArgumentException('The selected transaction is already matched to another planned transaction.');
+            throw new InvalidArgumentException('match_already_matched');
         }
 
         return $planned->fresh()->load('matchedTransaction');

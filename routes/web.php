@@ -4,6 +4,7 @@ use App\Http\Controllers\BankAccountController;
 use App\Http\Controllers\BudgetController;
 use App\Http\Controllers\CategoryRuleController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\LoginController;
 use App\Http\Controllers\McpController;
 use App\Http\Controllers\McpTokenController;
@@ -31,6 +32,10 @@ Route::post('/login', [LoginController::class, 'store'])->middleware('throttle:l
 // Registration routes
 Route::get('/register', [RegisterController::class, 'create'])->name('register');
 Route::post('/register', [RegisterController::class, 'store'])->middleware('throttle:register');
+
+// Display language switch (stores the choice in the session, then redirects
+// back to a local path). Available to guests and authenticated users alike.
+Route::get('/locale/{locale}', [LocaleController::class, 'switch'])->name('locale.switch');
 
 // Built-in MCP server endpoint. Authenticates with a per-user bearer token
 // (mcp.token middleware), not with the browser session; CSRF-exempt because

@@ -50,7 +50,7 @@ class BudgetController extends Controller
         ]);
 
         // Redirect to home with a simple flash message (optional)
-        return redirect('/')->with('status', 'Budget created successfully.');
+        return redirect('/')->with('status', __('messages.budget_created'));
     }
 
     /**
@@ -177,7 +177,7 @@ class BudgetController extends Controller
             $prevMonth = $month->copy()->subMonth();
             $prevExists = $budget->months()->where('month', $prevMonth)->exists();
             if (! $prevExists) {
-                return redirect()->back()->withErrors(['month' => "Previous month {$prevMonth->format('Y‑m')} must be created first."])->withInput();
+                return redirect()->back()->withErrors(['month' => __('messages.previous_month_required', ['month' => $prevMonth->format('Y‑m')])])->withInput();
             }
         }
 
@@ -188,7 +188,7 @@ class BudgetController extends Controller
             'budgeted_amount' => $request->input('budgeted_amount'),
         ]);
 
-        return redirect()->route('budgets.show', ['id' => $budget->id, 'month' => $month->format('Y-m')])->with('status', 'Month updated.');
+        return redirect()->route('budgets.show', ['id' => $budget->id, 'month' => $month->format('Y-m')])->with('status', __('messages.month_updated'));
     }
 
     /**
@@ -217,7 +217,7 @@ class BudgetController extends Controller
                     $months = (int) Carbon::createFromFormat('Y-m', $fromMonth)->startOfMonth()
                         ->diffInMonths(Carbon::createFromFormat('Y-m', $value)->startOfMonth());
                     if ($months > self::MAX_RANGE_MONTHS) {
-                        $fail('The month range cannot exceed '.self::MAX_RANGE_MONTHS.' months.');
+                        $fail(__('messages.month_range_too_long', ['max' => self::MAX_RANGE_MONTHS]));
                     }
                 },
             ],
@@ -228,7 +228,7 @@ class BudgetController extends Controller
         $to = Carbon::createFromFormat('Y-m', $request->input('to_month'))->startOfMonth();
 
         if ($from->lt($budget->start_month)) {
-            return redirect()->back()->withErrors(['from_month' => 'From month cannot be before the budget start month ('.$budget->start_month->format('Y-m').').']);
+            return redirect()->back()->withErrors(['from_month' => __('messages.from_month_before_start', ['month' => $budget->start_month->format('Y-m')])]);
         }
 
         // Enforce contiguous months: if the range does not start at the start month,
@@ -237,7 +237,7 @@ class BudgetController extends Controller
             $prevMonth = $from->copy()->subMonth();
             $prevExists = $budget->months()->where('month', $prevMonth)->exists();
             if (! $prevExists) {
-                return redirect()->back()->withErrors(['from_month' => "Previous month {$prevMonth->format('Y-m')} must be created first."]);
+                return redirect()->back()->withErrors(['from_month' => __('messages.previous_month_required', ['month' => $prevMonth->format('Y-m')])]);
             }
         }
 
@@ -252,7 +252,7 @@ class BudgetController extends Controller
         }
 
         return redirect()->route('budgets.show', ['id' => $budget->id, 'month' => $to->format('Y-m')])
-            ->with('status', "Budgeted amount set for {$count} month(s).");
+            ->with('status', __('messages.months_range_updated', ['count' => $count]));
     }
 
     /**
@@ -264,6 +264,6 @@ class BudgetController extends Controller
         $budget->months()->delete();
         $budget->delete();
 
-        return redirect()->route('budgets.index')->with('status', 'Budget deleted successfully.');
+        return redirect()->route('budgets.index')->with('status', __('messages.budget_deleted'));
     }
 }

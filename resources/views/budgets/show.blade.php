@@ -7,6 +7,7 @@
         $prevMonth = $currentMonth->copy()->subMonth();
         $nextMonth = $currentMonth->copy()->addMonth();
         $disablePrev = $prevMonth->lt($budget->start_month);
+        $disableNext = $nextMonth->gt(now()->startOfMonth());
     @endphp
 
     <a href="{{ route('budgets.index') }}" class="link text-sm">← Back to budgets</a>
@@ -45,24 +46,19 @@
         </div>
     </section>
 
-    <section aria-labelledby="month-navigation-title" class="card mt-6">
-        <h2 id="month-navigation-title" class="sr-only">Choose a month</h2>
-        <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-center">
-            @if (!$disablePrev)
-                <a href="{{ route('budgets.show', ['id' => $budget->id, 'month' => $prevMonth->format('Y-m')]) }}" class="btn-secondary" aria-label="Previous month, {{ $prevMonth->format('F Y') }}">← <span class="sm:sr-only lg:not-sr-only">{{ $prevMonth->format('M Y') }}</span></a>
-            @else
-                <span class="btn-secondary pointer-events-none opacity-40" aria-hidden="true">←</span>
-            @endif
-            <form method="GET" action="{{ route('budgets.show', $budget->id) }}" class="flex min-w-0 flex-1 flex-col gap-2 sm:max-w-md sm:flex-row sm:items-end">
-                <div class="min-w-0 flex-1">
-                    <label for="month" class="label">Month</label>
-                    <input type="month" name="month" id="month" value="{{ $currentMonth->format('Y-m') }}" min="{{ $budget->start_month->format('Y-m') }}" required class="input" @if ($errors->has('month')) aria-describedby="month-error" @endif aria-invalid="{{ $errors->has('month') ? 'true' : 'false' }}">
-                </div>
-                <button type="submit" class="btn-secondary">Go</button>
-            </form>
-            <a href="{{ route('budgets.show', ['id' => $budget->id, 'month' => $nextMonth->format('Y-m')]) }}" class="btn-secondary" aria-label="Next month, {{ $nextMonth->format('F Y') }}"><span class="sm:sr-only lg:not-sr-only">{{ $nextMonth->format('M Y') }}</span> →</a>
-        </div>
-    </section>
+    <nav aria-label="Budget months" class="my-6 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
+        @if (!$disablePrev)
+            <a href="{{ route('budgets.show', ['id' => $budget->id, 'month' => $prevMonth->format('Y-m')]) }}" class="btn-secondary px-3" aria-label="Previous month, {{ $prevMonth->format('F Y') }}">← <span class="sm:sr-only lg:not-sr-only">{{ $prevMonth->format('M Y') }}</span></a>
+        @else
+            <span class="btn-secondary px-3 pointer-events-none opacity-40" aria-hidden="true">←</span>
+        @endif
+        <h2 class="text-center text-lg font-semibold">{{ $currentMonth->format('F Y') }}</h2>
+        @if (!$disableNext)
+            <a href="{{ route('budgets.show', ['id' => $budget->id, 'month' => $nextMonth->format('Y-m')]) }}" class="btn-secondary px-3" aria-label="Next month, {{ $nextMonth->format('F Y') }}"><span class="sm:sr-only lg:not-sr-only">{{ $nextMonth->format('M Y') }}</span> →</a>
+        @else
+            <span class="btn-secondary px-3 pointer-events-none opacity-40" aria-hidden="true">→</span>
+        @endif
+    </nav>
 
     <div class="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div class="min-w-0 space-y-6">

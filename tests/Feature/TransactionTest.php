@@ -519,4 +519,29 @@ class TransactionTest extends TestCase
     {
         $this->get(route('transactions.index'))->assertRedirect(route('login'));
     }
+
+    public function test_month_navigation_shows_adjacent_month_labels()
+    {
+        $this->actingAs($this->user);
+
+        $response = $this->get(route('transactions.index', ['month' => '2024-03']));
+
+        $response->assertStatus(200);
+        $response->assertSee('aria-label="Previous month, February 2024"', false);
+        $response->assertSee('aria-label="Next month, April 2024"', false);
+        $response->assertSee('>Feb 2024</span>', false);
+        $response->assertSee('>Apr 2024</span>', false);
+    }
+
+    public function test_month_navigation_preserves_active_filters()
+    {
+        $this->actingAs($this->user);
+
+        $response = $this->get(route('transactions.index', ['month' => '2024-03', 'budget' => $this->groceries->id]));
+
+        $response->assertStatus(200);
+        $response->assertSee('month=2024-02', false);
+        $response->assertSee('month=2024-04', false);
+        $response->assertSee('budget='.$this->groceries->id, false);
+    }
 }

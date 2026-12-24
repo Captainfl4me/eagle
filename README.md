@@ -100,7 +100,7 @@ All configuration is done via `-e` flags or the `environment:` section in compos
 | `APP_KEY` | *(auto-generated)* | Encryption key. **Pin it** in production (see below) |
 | `APP_PORT` | `8080` | Internal port the app listens on |
 | `APP_LOCALE` | `en` | Locale for money formatting (`en`, `fr`, ...) |
-| `APP_CURRENCY` | `USD` | Currency for money formatting (`USD`, `EUR`, `GBP`, ...) |
+| `APP_CURRENCY` | `USD` | Currency code for money formatting and symbols (`USD` → `$`, `EUR` → `€`, `GBP` → `£`; any ISO code). Also used by the browser charts |
 | `DB_CONNECTION` | `sqlite` | Database driver (`sqlite`, `mysql`, `pgsql`) |
 | `DB_DATABASE` | `/data/eagle.sqlite` | SQLite file path (inside the `/data` volume) |
 | `DB_HOST` / `DB_PORT` / `DB_USERNAME` / `DB_PASSWORD` | — | MySQL/PostgreSQL credentials |

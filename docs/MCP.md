@@ -812,7 +812,7 @@ Queue a woob sync for an existing bank account.
 - The sync runs **asynchronously** in a background job. Poll `list_bank_accounts` to check progress (`sync_status` → `running` → `done`/`failed`, `sync_result` has the live counter).
 - **Rate-limited**: 10 attempts/min per user+IP.
 - Only one sync per account can run at a time. If one is already in progress: `"A sync is already in progress for this bank account (...)"`.
-- Requires woob installed on the host. Bank accounts must have been created via the web UI first (MCP cannot create them).
+- Requires Woob in the runtime environment (included in the official Docker image). Bank accounts must have been created via the web UI first (MCP cannot create them).
 
 ---
 

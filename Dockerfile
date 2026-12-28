@@ -29,12 +29,16 @@ RUN NODE_ENV=production npm run build
 # ---------------------------------------------------------------------------
 FROM php:8.4-cli
 
-# System deps + PHP extensions required by Laravel.
+# System deps + PHP extensions required by Laravel and Woob.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \
         git \
+        gnupg \
+        gpgv \
+        python3 \
+        python3-venv \
         unzip \
         libzip-dev \
         libicu-dev \
@@ -46,6 +50,24 @@ RUN apt-get update \
         intl \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
+
+# Woob and the optional dependencies recommended for its modules. Keep the
+# Python environment isolated from the system and expose the unified 3.x CLI.
+RUN python3 -m venv /opt/woob \
+    && /opt/woob/bin/pip install --no-cache-dir \
+        woob==3.7 \
+        prettytable \
+        python-jose \
+        feedparser \
+        selenium \
+        geopy \
+        cryptography \
+        pycryptodome \
+        xlrd \
+        cloudscraper \
+        jwt \
+        openai \
+    && ln -s /opt/woob/bin/woob /usr/local/bin/woob
 
 # Composer binary.
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
@@ -84,7 +106,12 @@ RUN mkdir -p storage/framework/{cache,sessions,views} storage/logs bootstrap/cac
 #
 # APP_CURRENCY: ISO currency code for money formatting and symbols
 # (USD => $, EUR => €, GBP => £). Override at runtime with -e APP_CURRENCY=EUR.
-ENV APP_NAME=Eagle \
+#
+# Woob uses the unified 3.x CLI. Its HOME is on the persistent volume so the
+# www-data user can download modules and optionally keep its own backends file.
+ENV HOME=/data \
+    WOOB_BINARY=woob \
+    APP_NAME=Eagle \
     APP_ENV=production \
     APP_DEBUG=false \
     APP_URL=http://localhost \
@@ -98,7 +125,7 @@ ENV APP_NAME=Eagle \
     QUEUE_CONNECTION=sync \
     MAIL_MAILER=log
 
-# Persistent SQLite + uploads live on this volume.
+# Persistent SQLite, uploads, and Woob modules/configuration live on this volume.
 VOLUME ["/data"]
 
 EXPOSE 8080

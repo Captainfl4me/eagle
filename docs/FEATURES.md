@@ -289,6 +289,8 @@ Implemented in `app/Services/CategoryRuleService.php`:
 
 Bank sync is **fully optional** — manual transactions keep working with zero bank accounts. It shells out to the [woob](https://woob.dev) CLI (`boobank` or the unified `woob bank` 3.x CLI) to fetch account history and import operations as transactions.
 
+The official Docker image bundles Woob 3.7 and configures `WOOB_BINARY=woob` and `HOME=/data`, keeping downloaded modules and CLI-managed configuration on the persistent `/data` volume.
+
 ### Data model
 
 `bank_accounts` table:
@@ -314,19 +316,19 @@ Unique constraint: `unique(user_id, backend, account_id)`.
 ### Adding a bank account (UI flow)
 
 1. On the profile page, click "Add bank account" → `/bank-accounts/create`.
-2. Pick a **backend** from a dropdown of woob modules installed on the host (fetched via `WoobClient::listModules()`; manual text input fallback when woob is missing).
+2. Pick a **backend** from a dropdown of woob modules installed in the runtime environment (fetched via `WoobClient::listModules()`; manual text input fallback when woob is missing).
 3. Enter **credentials** (login, password, extra module options hidden behind an "Advanced" collapsible).
 4. Click **"Check connection"** → `POST /bank-accounts/accounts` calls `WoobClient::listAccounts()` and renders the bank's accounts as one card per account (label, id, balance).
 5. Tick **one or several accounts** to import in a single submit. Each takes its name from its woob label (defaulting to the account id).
 6. Optionally pick an **"Import transactions since"** date — operations older than it are ignored on every sync (empty = whole available history).
 
-Credentials are stored **encrypted** (`encrypted:array` cast) and never put on the woob command line. Each sync materializes them into a unique temporary woob backends file (0600, passed via `WOOB_BACKENDS`) in a 0700 workdir that is wiped afterwards — multi-user setups never share woob state. Rows without credentials fall back to the host's own woob config.
+Credentials are stored **encrypted** (`encrypted:array` cast) and never put on the woob command line. Each sync materializes them into a unique temporary woob backends file (0600, passed via `WOOB_BACKENDS`) in a 0700 workdir that is wiped afterwards — multi-user setups never share woob state. Rows without credentials fall back to the runtime environment's own woob config.
 
 ### Sync flow
 
 1. **Claim**: `BankAccount::claimSync($id)` atomically sets `sync_status='queued'` and `sync_claimed_at=now()`. Only one sync per account can run at a time (web + CLI share this claim). A claim left behind by an interrupted process becomes reclaimable after `WOOB_CLAIM_TTL` (default 420s).
 2. **Dispatch**: `SyncBankAccount` job is queued (DB-backed queue). Only the account **id** is queued — serializing the model would put decrypted credentials into the jobs table payload.
-3. **Stream**: `BankSyncService::syncAccount()` calls `WoobClient::streamHistory()` which runs `boobank history <id>@<instance> --count <N> -f json_line` and consumes operations as they stream in (newest-first).
+3. **Stream**: `BankSyncService::syncAccount()` calls `WoobClient::streamHistory()` which runs `woob bank history <id>@<instance> --count <N> -f json_line` (or `boobank history ...` with the classic CLI) and consumes operations as they stream in (newest-first).
 4. **Import**: each operation is imported via `importOperation()`:
    - Skip if no valid date or zero amount.
    - Skip if older than `sync_since` (counts toward the early-stop streak).
@@ -359,7 +361,7 @@ Uses the same atomic per-account claim as the web flow. Suitable for cron.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `WOOB_BINARY` | `boobank` | woob CLI binary (`boobank` or `woob`) |
+| `WOOB_BINARY` | `boobank` on the host, `woob` in Docker | woob CLI binary (`boobank` or `woob`) |
 | `WOOB_APP` | *(auto)* | App subcommand override (auto-detected as `bank` when binary is `woob`) |
 | `WOOB_TIMEOUT` | `180` | Per-process timeout in seconds |
 | `WOOB_MAX_OPERATIONS` | `200` | Hard cap on operations per sync (0 = unlimited) |

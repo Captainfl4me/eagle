@@ -40,9 +40,10 @@ return [
     | woob (bank account sync)
     |--------------------------------------------------------------------------
     |
-    | The app shells out to the woob "boobank" CLI to sync bank accounts.
-    | Requires woob installed on the host (pip install woob / apt install
-    | weboob) — modules only, credentials stay encrypted in the database.
+    | The app shells out to the woob CLI to sync bank accounts. Woob must be
+    | available in the runtime environment (included in the official Docker
+    | image; pip install woob / apt install weboob elsewhere). Credentials
+    | stay encrypted in the database.
     |
     */
     'woob' => [

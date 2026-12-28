@@ -12,7 +12,7 @@ Eagle is a Laravel 13 personal budget management web app. Users register, log in
 - **Transactions**: monthly transaction list at `/transactions` with read-first rows, disclosed editing, filters, and manual add/edit/delete. Categorized completed transactions drive realized amounts.
 - **Planned transactions**: a dedicated `/planned-transactions` page for future debits, credits, and refunds. Pending movements stay out of realized totals; confirm the actual date manually or choose a suggested match when a plan is overdue. Suggestions cover manual and bank-synced transactions with the same amount, category, and direction, dated on or after the planned date. Matching links the plan to the actual transaction without counting it twice. Includes overdue highlighting, signed totals, and status/type/budget filters.
 - **Category rules**: auto-categorize synced transactions by name pattern (e.g. "super u" → Food), managed at `/category-rules`.
-- **Bank sync (optional)**: bank accounts managed on the profile page, synced via [woob](https://woob.dev) (`boobank`) through a background job with live progress counter and adaptive early stopping. Imported transactions are deduplicated and arrive uncategorized (unless a category rule matches).
+- **Bank sync (optional)**: bank accounts managed on the profile page, synced via [woob](https://woob.dev) through a background job with live progress counter and adaptive early stopping. Imported transactions are deduplicated and arrive uncategorized (unless a category rule matches).
 - **UI**: shared Blade layouts styled with Tailwind CSS 4, responsive navigation, accessible forms and native dialogs, visible validation feedback, WCAG AA color tokens, and self-hosted Instrument Sans.
 - **MCP server**: a built-in [Model Context Protocol](https://modelcontextprotocol.io) server at `POST /mcp` lets each user connect an AI agent to their account with a personal token. Agents can list planned transactions and their match suggestions, create plans, and complete them with a full-control token.
 
@@ -110,7 +110,7 @@ All configuration is done via `-e` flags or the `environment:` section in compos
 | `CACHE_STORE` | `file` | Cache driver |
 | `QUEUE_CONNECTION` | `sync` | Queue driver. Use `database` + a queue worker for bank sync |
 | `TRUSTED_PROXIES` | *(unset)* | Comma-separated proxy IPs/CIDRs whose `X-Forwarded-*` headers are trusted. Set to your reverse proxy's IP when terminating TLS |
-| `WOOB_BINARY` | `boobank` | woob CLI binary (`boobank` or `woob` for the unified 3.x CLI) |
+| `WOOB_BINARY` | `boobank` on the host, `woob` in Docker | woob CLI binary (`boobank` or `woob` for the unified 3.x CLI) |
 | `WOOB_TIMEOUT` | `180` | Per-process woob timeout in seconds |
 | `WOOB_MAX_OPERATIONS` | `200` | Hard cap on operations per sync (0 = unlimited) |
 | `WOOB_KNOWN_STREAK` | `10` | Stop after N consecutive known operations (0 = disable early stopping) |
@@ -142,14 +142,17 @@ When serving over HTTPS behind a reverse proxy (Traefik, Nginx, Caddy):
 
 ### Bank sync in Docker
 
-Bank sync requires [woob](https://woob.dev) installed **on the host** (not in the container). The default Docker image does not include woob. To use bank sync:
+The official Docker image includes [woob](https://woob.dev) 3.7, GPG and the optional dependencies recommended for Woob modules. It configures `WOOB_BINARY=woob` and `HOME=/data`; downloaded modules and any CLI-managed backends configuration therefore persist in the `/data` volume. The first Woob call downloads modules from the remote repository, so the container needs internet access.
 
-1. Install woob on the host: `pip install woob` or `apt install weboob`
-2. Build a custom image that includes woob, or mount the woob binary into the container
-3. Set `QUEUE_CONNECTION=database` and run a queue worker: `php artisan queue:listen`
-4. Configure `WOOB_BINARY`, `WOOB_TIMEOUT`, etc. as needed
+To use bank sync:
 
-Without woob, all manual features (budgets, transactions, reallocations) work normally.
+1. Keep `/data` on a persistent volume writable by `www-data`.
+2. Set `QUEUE_CONNECTION=database` and run a queue worker: `php artisan queue:listen`.
+3. Configure `WOOB_TIMEOUT`, etc. as needed. `WOOB_BINARY` defaults to `woob` in the image; override it only for a classic `boobank` setup.
+
+For non-Docker installations, install Woob on the host (`pip install woob` or `apt install weboob`) and configure `WOOB_BINARY` accordingly.
+
+Without Woob, all manual features (budgets, transactions, reallocations) work normally.
 
 ### Security notes
 

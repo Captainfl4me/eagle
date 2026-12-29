@@ -15,6 +15,7 @@
         @include('partials.errors')
         @yield('content')
     </main>
+    @include('partials.footer')
     <script src="{{ asset('js/confirm.js') }}" defer></script>
     <script src="{{ asset('js/feedback.js') }}" defer></script>
     @stack('scripts')

@@ -37,6 +37,11 @@ Route::post('/register', [RegisterController::class, 'store'])->middleware('thro
 // back to a local path). Available to guests and authenticated users alike.
 Route::get('/locale/{locale}', [LocaleController::class, 'switch'])->name('locale.switch');
 
+// Public informational pages (about, legal notices, privacy policy).
+Route::get('/about', fn () => view('about'))->name('about');
+Route::get('/legal', fn () => view('legal'))->name('legal');
+Route::get('/privacy', fn () => view('privacy'))->name('privacy');
+
 // Built-in MCP server endpoint. Authenticates with a per-user bearer token
 // (mcp.token middleware), not with the browser session; CSRF-exempt because
 // MCP clients cannot send a CSRF token (see bootstrap/app.php).

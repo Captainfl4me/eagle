@@ -83,7 +83,7 @@ class BudgetController extends Controller
         // Determine the current displayed month (ignore malformed month params)
         $monthParam = $request->query('month');
         if (is_string($monthParam) && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $monthParam)) {
-            $currentMonth = Carbon::createFromFormat('Y-m', $monthParam)->startOfMonth();
+            $currentMonth = Carbon::createFromFormat('!Y-m', $monthParam)->startOfMonth();
         } else {
             // If there are no month records, default to the budget's start month.
             if ($budget->months()->count() === 0) {
@@ -214,8 +214,8 @@ class BudgetController extends Controller
                         return; // the date_format rules already report the problem.
                     }
 
-                    $months = (int) Carbon::createFromFormat('Y-m', $fromMonth)->startOfMonth()
-                        ->diffInMonths(Carbon::createFromFormat('Y-m', $value)->startOfMonth());
+                    $months = (int) Carbon::createFromFormat('!Y-m', $fromMonth)->startOfMonth()
+                        ->diffInMonths(Carbon::createFromFormat('!Y-m', $value)->startOfMonth());
                     if ($months > self::MAX_RANGE_MONTHS) {
                         $fail(__('messages.month_range_too_long', ['max' => self::MAX_RANGE_MONTHS]));
                     }
@@ -224,8 +224,8 @@ class BudgetController extends Controller
             'budgeted_amount' => ['required', 'numeric', 'min:0'],
         ]);
 
-        $from = Carbon::createFromFormat('Y-m', $request->input('from_month'))->startOfMonth();
-        $to = Carbon::createFromFormat('Y-m', $request->input('to_month'))->startOfMonth();
+        $from = Carbon::createFromFormat('!Y-m', $request->input('from_month'))->startOfMonth();
+        $to = Carbon::createFromFormat('!Y-m', $request->input('to_month'))->startOfMonth();
 
         if ($from->lt($budget->start_month)) {
             return redirect()->back()->withErrors(['from_month' => __('messages.from_month_before_start', ['month' => $budget->start_month->format('Y-m')])]);

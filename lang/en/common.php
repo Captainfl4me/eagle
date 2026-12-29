@@ -26,6 +26,13 @@ return [
         'fr' => 'Français',
     ],
 
+    'footer' => [
+        'nav_label' => 'Legal navigation',
+        'about' => 'About',
+        'legal' => 'Legal notices',
+        'privacy' => 'Privacy',
+    ],
+
     'actions' => [
         'save' => 'Save',
         'save_changes' => 'Save changes',

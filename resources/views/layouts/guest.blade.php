@@ -6,9 +6,9 @@
     <title>@yield('title') · {{ config('app.name', 'Eagle Budget') }}</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="min-h-screen bg-background text-text antialiased">
+<body class="flex min-h-screen flex-col bg-background text-text antialiased">
     <a href="#main-content" class="skip-link">{{ __('common.skip_to_content') }}</a>
-    <main id="main-content" class="mx-auto flex min-h-screen w-full max-w-md flex-col justify-center px-4 py-8 sm:px-6" tabindex="-1">
+    <main id="main-content" class="mx-auto flex w-full max-w-md flex-1 flex-col justify-center px-4 py-8 sm:px-6" tabindex="-1">
         <div class="mb-4 flex justify-end">
             @include('partials.locale-switcher', ['linkClass' => 'link text-sm', 'activeClass' => 'font-semibold underline'])
         </div>
@@ -20,6 +20,7 @@
         @include('partials.errors')
         @yield('content')
     </main>
+    @include('partials.footer')
     <script src="{{ asset('js/feedback.js') }}" defer></script>
 </body>
 </html>

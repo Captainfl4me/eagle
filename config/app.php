@@ -17,6 +17,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Application Version
+    |--------------------------------------------------------------------------
+    |
+    | Hardcoded application version (semver). Displayed in the footer and sent
+    | in MCP server responses. Bump it manually before tagging a GitHub release:
+    | patch for fixes, minor for new features, major for breaking changes.
+    |
+    */
+
+    'version' => '0.1.0',
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Environment
     |--------------------------------------------------------------------------
     |

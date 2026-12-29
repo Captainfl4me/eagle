@@ -64,3 +64,9 @@ npm run test:browser # Playwright + axe (uses /tmp/eagle-browser.sqlite and 127.
 - `.gitignore` ignores `database/*.sqlite`, `_ide_helper.php`, `.phpunit.result.cache`, and `/public/build`.
 - Conventional commits (`feat`/`fix`/`chore`/`docs`/`color`/`package`); single `main` branch; GitHub remote via SSH.
 - A CI workflow exists at `.github/workflows/docker-image.yml` (builds & pushes the Docker image to GHCR on push to `main` and `v*` tags). No test CI, no pre-commit hooks.
+
+## Versioning
+- The app version is hardcoded in `config/app.php` (`'version' => 'x.y.z'`), **not** read from `.env`. It follows semver.
+- **Bump it manually before tagging each GitHub release**: patch (`0.1.0` → `0.1.1`) for fixes, minor (`0.1.0` → `0.2.0`) for new features, major (`0.1.0` → `1.0.0`) for breaking changes.
+- The version is displayed in the footer (`resources/views/partials/footer.blade.php`) and sent in MCP server responses (`app/Services/McpServer.php` reads `config('app.version')`).
+- Public informational pages live at `/about`, `/legal`, `/privacy` (routes in `routes/web.php`, views in `resources/views/`, translations in `lang/<locale>/about.php`, `legal.php`, `privacy.php`).

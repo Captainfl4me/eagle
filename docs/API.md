@@ -10,6 +10,7 @@ Every HTTP endpoint exposed by Eagle, with inputs, outputs, and comments. All ro
 
 - [Authentication](#authentication)
 - [Dashboard](#dashboard)
+- [Informational Pages](#informational-pages)
 - [Profile](#profile)
 - [MCP Tokens](#mcp-tokens)
 - [Budgets](#budgets)
@@ -95,6 +96,30 @@ Every HTTP endpoint exposed by Eagle, with inputs, outputs, and comments. All ro
 - Cash-flow chart (budgeted vs realized) + data-table alternative.
 - Envelope-positivity alert banner for budgets with negative months.
 - Totals row. Previous/next month navigation.
+
+---
+
+## Informational Pages
+
+All informational routes are public (no authentication required).
+
+### `GET /about` — About page
+
+**Auth**: none. **Returns**: HTML page (`about.blade.php`).
+
+Describes the application, its features, and open-source license (MIT). Displays the current app version from `config('app.version')`.
+
+### `GET /legal` — Legal notices
+
+**Auth**: none. **Returns**: HTML page (`legal.blade.php`).
+
+Legal notices: editor identity and contact, self-hosting model (each user hosts their own instance), intellectual property (MIT license).
+
+### `GET /privacy` — Privacy policy
+
+**Auth**: none. **Returns**: HTML page (`privacy.blade.php`).
+
+Privacy policy: explains the self-hosted data model (all data stays on the user's own instance, no telemetry), data stored locally, third-party services (optional woob bank sync), cookies (session only), and user rights.
 
 ---
 

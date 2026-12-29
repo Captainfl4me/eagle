@@ -15,7 +15,7 @@ class DashboardController extends Controller
         $calculator = app(BudgetCalculator::class);
         $monthParam = $request->query('month');
         $month = is_string($monthParam) && preg_match('/^\d{4}-(0[1-9]|1[0-2])$/', $monthParam)
-            ? Carbon::createFromFormat('Y-m', $monthParam)->startOfMonth()
+            ? Carbon::createFromFormat('!Y-m', $monthParam)->startOfMonth()
             : now()->startOfMonth();
 
         $budgets = Budget::where('user_id', Auth::id())

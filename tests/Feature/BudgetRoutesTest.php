@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -123,5 +124,29 @@ class BudgetRoutesTest extends TestCase
         // Attempt to access without auth
         $response = $this->get(route('budgets.show', $budget->id));
         $response->assertRedirect(route('login'));
+    }
+
+    public function test_dashboard_month_param_does_not_overflow_on_short_months()
+    {
+        Carbon::setTestNow(Carbon::create(2026, 1, 31));
+
+        $user = User::create([
+            'username' => 'overflowuser',
+            'password' => bcrypt('password123'),
+        ]);
+        $user->budgets()->create([
+            'name' => 'Housing',
+            'start_month' => '2026-01-01',
+            'start_amount' => 2000,
+        ]);
+
+        // On Jan 31, parsing "2026-02" (February has 28 days in 2026) must not
+        // overflow into March. The dashboard should display February 2026.
+        $response = $this->actingAs($user)->get('/?month=2026-02');
+        $response->assertStatus(200);
+        $response->assertSee('February 2026');
+        $response->assertDontSee('March 2026');
+
+        Carbon::setTestNow();
     }
 }

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Budget;
 use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -86,5 +87,23 @@ class BudgetMonthNavigationTest extends TestCase
         $response->assertStatus(200);
         $response->assertSee('January 2024');
         $response->assertDontSee('Previous month', false);
+    }
+
+    public function test_month_param_does_not_overflow_on_short_months()
+    {
+        Carbon::setTestNow(Carbon::create(2024, 1, 31));
+
+        $user = User::factory()->create();
+        $budget = $this->budgetFor($user);
+
+        // On Jan 31, parsing "2024-02" (February has 29 days in 2024) must not
+        // overflow into March. The page should display February 2024.
+        $response = $this->actingAs($user)->get(route('budgets.show', ['id' => $budget->id, 'month' => '2024-02']));
+
+        $response->assertStatus(200);
+        $response->assertSee('February 2024');
+        $response->assertDontSee('March 2024');
+
+        Carbon::setTestNow();
     }
 }

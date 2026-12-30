@@ -39,6 +39,7 @@ RUN apt-get update \
         gpgv \
         python3 \
         python3-venv \
+        supervisor \
         unzip \
         libzip-dev \
         libicu-dev \
@@ -131,6 +132,7 @@ VOLUME ["/data"]
 
 EXPOSE 8080
 
+COPY docker/supervisord.conf /etc/eagle-supervisord.conf
 COPY --chown=www-data:www-data docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh && mkdir -p /data && chown www-data:www-data /data
 

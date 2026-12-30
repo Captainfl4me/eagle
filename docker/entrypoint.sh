@@ -33,9 +33,14 @@ php artisan config:cache >/dev/null 2>&1 || true
 php artisan route:cache >/dev/null 2>&1 || true
 php artisan event:cache >/dev/null 2>&1 || true
 
+# ---------------------------------------------------------------- processes
+# Supervisor keeps the HTTP server and the queue worker running, forwards
+# shutdown signals and restarts the worker if it exits unexpectedly.
+export APP_PORT="${APP_PORT:-8080}"
 if [ "${QUEUE_CONNECTION:-database}" = "database" ]; then
-    php artisan queue:work --no-interaction --verbose &
+    export EAGLE_WORKER_AUTOSTART=true
+else
+    export EAGLE_WORKER_AUTOSTART=false
 fi
 
-# ---------------------------------------------------------------- serve
-exec php /var/www/html/artisan serve --host=0.0.0.0 --port="${APP_PORT:-8080}"
+exec /usr/bin/supervisord -n -c /etc/eagle-supervisord.conf

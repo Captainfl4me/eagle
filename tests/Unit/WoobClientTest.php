@@ -146,6 +146,20 @@ class WoobClientTest extends TestCase
         $this->assertArrayNotHasKey('ini', $captured);
     }
 
+    public function test_woob_datadir_is_forwarded_to_the_process()
+    {
+        putenv('WOOB_DATADIR=/opt/woob-data/woob');
+
+        try {
+            $client = $this->clientWithRunner(null, [], $captured);
+            $client->history('12345', 'bp', null, 'eagle7');
+
+            $this->assertSame('/opt/woob-data/woob', $captured['env']['WOOB_DATADIR']);
+        } finally {
+            putenv('WOOB_DATADIR');
+        }
+    }
+
     public function test_unified_woob_binary_uses_the_bank_subcommand()
     {
         $client = new WoobClient(binary: '/usr/bin/woob', timeout: 7, maxOutput: 1024, maxOperations: 0, runner: \Closure::fromCallable(

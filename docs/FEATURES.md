@@ -289,7 +289,7 @@ Implemented in `app/Services/CategoryRuleService.php`:
 
 Bank sync is **fully optional** — manual transactions keep working with zero bank accounts. It shells out to the [woob](https://woob.dev) CLI (`boobank` or the unified `woob bank` 3.x CLI) to fetch account history and import operations as transactions.
 
-The official Docker image bundles Woob 3.7 and configures `WOOB_BINARY=woob` and `HOME=/data`, keeping downloaded modules and CLI-managed configuration on the persistent `/data` volume.
+The official Docker image bundles Woob from pinned development commit `851379c4` (24 December 2026), including the Banque Postale fix !1146. It overrides `bp` and `linebourse` from `/opt/woob-dev-modules`, keeps other modules on the stable repository, and includes Firefox ESR with geckodriver 0.37.1. `HOME=/data` persists configuration and session data, while `WOOB_DATADIR=/opt/woob-data/woob` stores repository metadata. The entrypoint rewrites `sources.list` at boot so older modules in an existing `/data` volume are not reactivated.
 
 ### Data model
 
@@ -326,7 +326,7 @@ Credentials are stored **encrypted** (`encrypted:array` cast) and never put on t
 
 ### Sync flow
 
-1. **Claim**: `BankAccount::claimSync($id)` atomically sets `sync_status='queued'` and `sync_claimed_at=now()`. Only one sync per account can run at a time (web + CLI share this claim). A claim left behind by an interrupted process becomes reclaimable after `WOOB_CLAIM_TTL` (default 420s).
+1. **Claim**: `BankAccount::claimSync($id)` atomically sets `sync_status='queued'` and `sync_claimed_at=now()`. Only one sync per account can run at a time (web + CLI share this claim). A claim left behind by an interrupted process becomes reclaimable after `WOOB_CLAIM_TTL` (default 660s).
 2. **Dispatch**: `SyncBankAccount` job is queued (DB-backed queue). Only the account **id** is queued — serializing the model would put decrypted credentials into the jobs table payload.
 3. **Stream**: `BankSyncService::syncAccount()` calls `WoobClient::streamHistory()` which runs `woob bank history <id>@<instance> --count <N> -f json_line` (or `boobank history ...` with the classic CLI) and consumes operations as they stream in (newest-first).
 4. **Import**: each operation is imported via `importOperation()`:
@@ -363,12 +363,13 @@ Uses the same atomic per-account claim as the web flow. Suitable for cron.
 |----------|---------|-------------|
 | `WOOB_BINARY` | `boobank` on the host, `woob` in Docker | woob CLI binary (`boobank` or `woob`) |
 | `WOOB_APP` | *(auto)* | App subcommand override (auto-detected as `bank` when binary is `woob`) |
-| `WOOB_TIMEOUT` | `180` | Per-process timeout in seconds |
+| `WOOB_DATADIR` | `/opt/woob-data/woob` in Docker | Repository metadata and downloaded stable modules |
+| `WOOB_TIMEOUT` | `480` | Per-process timeout, including up to 300s for strong authentication |
 | `WOOB_MAX_OPERATIONS` | `200` | Hard cap on operations per sync (0 = unlimited) |
 | `WOOB_KNOWN_STREAK` | `10` | Early-stop streak (0 = disabled) |
-| `WOOB_CLAIM_TTL` | `420` | Claim lease in seconds |
+| `WOOB_CLAIM_TTL` | `660` | Claim lease in seconds |
 | `WOOB_MAX_OUTPUT` | `5242880` | Max bytes of woob stdout/stderr kept |
-| `DB_QUEUE_RETRY_AFTER` | `360` | Queue retry delay (must exceed the 300s job timeout) |
+| `DB_QUEUE_RETRY_AFTER` | `600` | Queue retry delay (must exceed the 540s job timeout) |
 
 ### Security
 

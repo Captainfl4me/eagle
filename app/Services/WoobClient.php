@@ -380,11 +380,16 @@ class WoobClient
      */
     private function baseEnv(): array
     {
-        return [
+        $env = [
             'PATH' => getenv('PATH') ?: '/usr/local/bin:/usr/bin:/bin',
             'HOME' => getenv('HOME') ?: '/',
             'LANG' => getenv('LANG') ?: 'C.UTF-8',
         ];
+        if ($datadir = getenv('WOOB_DATADIR')) {
+            $env['WOOB_DATADIR'] = $datadir;
+        }
+
+        return $env;
     }
 
     /**

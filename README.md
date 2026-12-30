@@ -109,12 +109,14 @@ All configuration is done via `-e` flags or the `environment:` section in compos
 | `SESSION_ENCRYPT` | `true` | Encrypt session payload at rest |
 | `CACHE_STORE` | `file` | Cache driver |
 | `QUEUE_CONNECTION` | `sync` | Queue driver. Use `database` + a queue worker for bank sync |
+| `DB_QUEUE_RETRY_AFTER` | `600` | Queue retry delay; must exceed the 540s job timeout |
 | `TRUSTED_PROXIES` | *(unset)* | Comma-separated proxy IPs/CIDRs whose `X-Forwarded-*` headers are trusted. Set to your reverse proxy's IP when terminating TLS |
 | `WOOB_BINARY` | `boobank` on the host, `woob` in Docker | woob CLI binary (`boobank` or `woob` for the unified 3.x CLI) |
-| `WOOB_TIMEOUT` | `180` | Per-process woob timeout in seconds |
+| `WOOB_DATADIR` | `/opt/woob-data/woob` in Docker | Woob repository metadata and downloaded stable modules |
+| `WOOB_TIMEOUT` | `480` | Per-process timeout, including up to 300s for strong authentication |
 | `WOOB_MAX_OPERATIONS` | `200` | Hard cap on operations per sync (0 = unlimited) |
 | `WOOB_KNOWN_STREAK` | `10` | Stop after N consecutive known operations (0 = disable early stopping) |
-| `WOOB_CLAIM_TTL` | `420` | Seconds after which an abandoned sync claim expires |
+| `WOOB_CLAIM_TTL` | `660` | Seconds after which an abandoned sync claim expires |
 
 ### Pinning APP_KEY (important for production)
 
@@ -142,7 +144,9 @@ When serving over HTTPS behind a reverse proxy (Traefik, Nginx, Caddy):
 
 ### Bank sync in Docker
 
-The official Docker image includes [woob](https://woob.dev) 3.7, GPG and the optional dependencies recommended for Woob modules. It configures `WOOB_BINARY=woob` and `HOME=/data`; downloaded modules and any CLI-managed backends configuration therefore persist in the `/data` volume. The first Woob call downloads modules from the remote repository, so the container needs internet access.
+The official Docker image bundles Woob from the pinned development commit `851379c4` (24 December 2026), which contains the Banque Postale fix !1146 not yet available in a stable release. The `bp` and `linebourse` modules are overridden from `/opt/woob-dev-modules`; other modules continue to use the stable repository. Firefox ESR and geckodriver 0.37.1 are included for the Banque Postale Selenium login, and the Woob/geckodriver archives plus the stable repository keyring are verified with SHA-256 during the build.
+
+The image configures `HOME=/data` for persistent configuration and session data, and `WOOB_DATADIR=/opt/woob-data/woob` for repository metadata. The entrypoint rewrites `sources.list` at each boot so an existing `/data` volume cannot reactivate an older `bp` module. The container needs internet access for stable modules and bank websites.
 
 To use bank sync:
 
@@ -150,7 +154,7 @@ To use bank sync:
 2. Set `QUEUE_CONNECTION=database` and run a queue worker: `php artisan queue:listen`.
 3. Configure `WOOB_TIMEOUT`, etc. as needed. `WOOB_BINARY` defaults to `woob` in the image; override it only for a classic `boobank` setup.
 
-For non-Docker installations, install Woob on the host (`pip install woob` or `apt install weboob`) and configure `WOOB_BINARY` accordingly.
+For non-Docker installations, install Woob on the host (`pip install woob` or `apt install weboob`) and configure `WOOB_BINARY` accordingly. Using the Banque Postale development fix additionally requires the same pinned commit, Firefox ESR/geckodriver, and the local `bp`/`linebourse` override described above.
 
 Without Woob, all manual features (budgets, transactions, reallocations) work normally.
 

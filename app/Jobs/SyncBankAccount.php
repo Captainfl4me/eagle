@@ -27,8 +27,8 @@ class SyncBankAccount implements ShouldQueue
 
     public $tries = 1;
 
-    // woob calls are capped by WOOB_TIMEOUT (default 180s): give the worker room.
-    public $timeout = 300;
+    // woob calls are capped by WOOB_TIMEOUT (default 480s): give the worker room.
+    public $timeout = 540;
 
     public function __construct(
         public int $accountId,

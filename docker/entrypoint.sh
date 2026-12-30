@@ -33,5 +33,8 @@ php artisan config:cache >/dev/null 2>&1 || true
 php artisan route:cache >/dev/null 2>&1 || true
 php artisan event:cache >/dev/null 2>&1 || true
 
+mkdir -p "${HOME}/.config/woob"
+printf '%s\n' 'https://updates.woob.tech/stable/main/' 'file:///opt/woob-dev-modules' > "${HOME}/.config/woob/sources.list"
+
 # ---------------------------------------------------------------- serve
 exec php /var/www/html/artisan serve --host=0.0.0.0 --port="${APP_PORT:-8080}"

@@ -54,11 +54,11 @@ return [
         'app' => env('WOOB_APP'),
         // Hard per-process timeout. Slow modules need ~0.7s per fetched
         // operation, so 200 operations can take ~3min on them.
-        'timeout' => (int) env('WOOB_TIMEOUT', 180),
+        'timeout' => (int) env('WOOB_TIMEOUT', 480),
         // Lease for the shared web/CLI account claim. Keep this above WOOB_TIMEOUT,
-        // the 300s job timeout, and DB_QUEUE_RETRY_AFTER (default 360s) so recovery
+        // the 540s job timeout, and DB_QUEUE_RETRY_AFTER (default 600s) so recovery
         // cannot race a live attempt or the queue's abandoned-job cleanup.
-        'claim_ttl' => (int) env('WOOB_CLAIM_TTL', 420),
+        'claim_ttl' => (int) env('WOOB_CLAIM_TTL', 660),
         'max_output' => (int) env('WOOB_MAX_OUTPUT', 5 * 1024 * 1024),
         // Hard cap on operations checked/imported per sync (newest first). One
         // extra operation is requested to distinguish truncation from a history

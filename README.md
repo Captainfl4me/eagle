@@ -108,7 +108,7 @@ All configuration is done via `-e` flags or the `environment:` section in compos
 | `SESSION_SECURE_COOKIE` | `true` | Only send session cookie over HTTPS. Set `false` for plain-HTTP local use |
 | `SESSION_ENCRYPT` | `true` | Encrypt session payload at rest |
 | `CACHE_STORE` | `file` | Cache driver |
-| `QUEUE_CONNECTION` | `database` | Queue driver. The entrypoint starts a worker automatically for `database`; `sync` runs jobs inline |
+| `QUEUE_CONNECTION` | `database` | Queue driver. Supervisor starts and restarts the worker automatically for `database`; `sync` runs jobs inline without a worker |
 | `TRUSTED_PROXIES` | *(unset)* | Comma-separated proxy IPs/CIDRs whose `X-Forwarded-*` headers are trusted. Set to your reverse proxy's IP when terminating TLS |
 | `WOOB_BINARY` | `boobank` on the host, `woob` in Docker | woob CLI binary (`boobank` or `woob` for the unified 3.x CLI) |
 | `WOOB_TIMEOUT` | `180` | Per-process woob timeout in seconds |
@@ -147,7 +147,7 @@ The official Docker image includes [woob](https://woob.dev) 3.7, GPG and the opt
 To use bank sync:
 
 1. Keep `/data` on a persistent volume writable by `www-data`.
-2. Keep `QUEUE_CONNECTION=database` (the default). The entrypoint starts `php artisan queue:work` automatically; custom images must run a worker themselves.
+2. Keep `QUEUE_CONNECTION=database` (the default). Supervisor starts `php artisan queue:work` automatically and restarts it if it exits; custom images must run a supervised worker themselves.
 3. Configure `WOOB_TIMEOUT`, etc. as needed. `WOOB_BINARY` defaults to `woob` in the image; override it only for a classic `boobank` setup.
 
 For non-Docker installations, install Woob on the host (`pip install woob` or `apt install weboob`), configure `WOOB_BINARY`, set `QUEUE_CONNECTION=database`, and run `php artisan queue:work`.

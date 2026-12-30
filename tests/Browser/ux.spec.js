@@ -71,18 +71,23 @@ test('Credit Agricole requires a regional branch only when credentials are provi
     await expect(website).toBeDisabled();
     expect(await website.evaluate((field) => field.required)).toBe(false);
 
+    await page.locator('#check-connection').click();
+    await expect(page.locator('#check-connection-hint')).toContainText('Connection OK');
+    expect(requestPayloads).toHaveLength(1);
+    expect(requestPayloads[0].module_options).toEqual({});
+
     await page.locator('#login').fill('jane');
     await expect(website).toBeEnabled();
     expect(await website.evaluate((field) => field.required)).toBe(true);
     await page.locator('#check-connection').click();
     expect(await website.evaluate((field) => field.validity.valueMissing)).toBe(true);
-    expect(requestPayloads).toHaveLength(0);
+    expect(requestPayloads).toHaveLength(1);
 
     await website.selectOption('www.ca-paris.fr');
     await page.locator('#check-connection').click();
     await expect(page.locator('#check-connection-hint')).toContainText('Connection OK');
-    expect(requestPayloads).toHaveLength(1);
-    expect(requestPayloads[0].module_options).toEqual({ website: 'www.ca-paris.fr' });
+    expect(requestPayloads).toHaveLength(2);
+    expect(requestPayloads[1].module_options).toEqual({ website: 'www.ca-paris.fr' });
 
     await page.locator('#advanced-options summary').click();
     await page.locator('#extra_options').fill('website=www.ca-normandie.fr');
@@ -101,7 +106,7 @@ test('Credit Agricole empty advanced option preserves validation feedback', asyn
     await chooseCragr(page);
     await page.locator('#login').fill('jane');
     await page.locator('#advanced-options summary').click();
-    await page.locator('#extra_options').fill('website=');
+    await page.locator('#extra_options').fill('website=www.ca-normandie.fr\nwebsite=');
 
     const website = page.locator('#module-option-cragr-website');
     expect(await website.evaluate((field) => field.required)).toBe(true);

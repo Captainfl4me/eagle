@@ -544,7 +544,7 @@ All routes require authentication. Owner-scoped. The account list lives on the *
   ]
 }
 ```
-or an error (HTTP 422): `{"error": "..."}` (credentials redacted).
+or an error (HTTP 422): `{"error": "..."}` for Woob failures, or Laravel's `{"message": "...", "errors": {...}}` validation format (credentials redacted).
 
 **Notes**:
 - Credentials are used **only for this one call** — nothing is saved at this step.

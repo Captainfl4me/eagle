@@ -150,6 +150,21 @@ class BankAccountTest extends TestCase
         $response->assertSee('<option value="www.ca-paris.fr" selected>', false);
     }
 
+    public function test_create_page_handles_a_non_string_old_backend()
+    {
+        $this->app->instance(WoobClient::class, new FakeWoobClient(modules: [
+            ['name' => 'other', 'description' => 'Other module'],
+        ]));
+
+        $response = $this->actingAs($this->user)
+            ->withSession(['_old_input' => ['backend' => ['cragr']]])
+            ->get(route('bank-accounts.create'));
+
+        $response->assertOk();
+        $response->assertSee('<select name="backend"', false);
+        $response->assertDontSee('<input type="text" name="backend"', false);
+    }
+
     public function test_store_creates_account_with_credentials_encrypted_at_rest()
     {
         $response = $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
@@ -678,6 +693,15 @@ class BankAccountTest extends TestCase
         $this->assertStringContainsString('Regional branch', $message);
         $this->assertStringNotContainsString('module_options.website', $message);
 
+        $frenchResponse = $this->actingAs($this->user)
+            ->withSession(['locale' => 'fr'])
+            ->postJson(route('bank-accounts.accounts'), $payload + [
+                'module_options' => ['website' => str_repeat('a', 256)],
+            ]);
+        $frenchResponse->assertStatus(422)->assertJsonValidationErrors('module_options.website');
+        $frenchMessage = $frenchResponse->json('errors')['module_options.website'][0];
+        $this->assertStringContainsString('Caisse régionale', $frenchMessage);
+
         $this->assertSame([], $fake->accountCalls);
     }
 
@@ -695,6 +719,29 @@ class BankAccountTest extends TestCase
         ])->assertStatus(422)->assertJsonValidationErrors('module_options');
 
         $this->assertSame([], $fake->accountCalls);
+    }
+
+    public function test_accounts_endpoint_extra_options_use_the_last_occurrence()
+    {
+        $fake = new FakeWoobClient;
+        $this->app->instance(WoobClient::class, $fake);
+        $payload = [
+            'backend' => 'cragr',
+            'login' => 'jane',
+            'password' => 's3cret',
+            'module_options' => ['website' => 'www.ca-paris.fr'],
+            'extra_options' => "website=www.ca-paris.fr\nwebsite=www.ca-normandie.fr",
+        ];
+
+        $this->actingAs($this->user)->postJson(route('bank-accounts.accounts'), $payload)
+            ->assertOk();
+        $this->assertSame('www.ca-normandie.fr', $fake->accountCalls[0]['credentials']['website']);
+
+        $payload['extra_options'] = "website=www.ca-normandie.fr\nwebsite=";
+        $this->actingAs($this->user)->postJson(route('bank-accounts.accounts'), $payload)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('module_options.website');
+        $this->assertCount(1, $fake->accountCalls);
     }
 
     public function test_accounts_endpoint_credential_presence_matches_trimmed_client_semantics()

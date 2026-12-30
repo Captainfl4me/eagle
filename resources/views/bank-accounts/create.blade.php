@@ -29,6 +29,7 @@
                 <h2 id="bank-connection-title" class="text-lg font-semibold">{{ __('bank_accounts.create.connect_title') }}</h2>
                 @php
                     $oldBackend = old('backend');
+                    $oldBackend = is_string($oldBackend) ? $oldBackend : null;
                     $moduleNames = array_column($modules, 'name');
                     $isManualBackend = $oldBackend !== null && $oldBackend !== '' && ! in_array($oldBackend, $moduleNames, true);
                 @endphp

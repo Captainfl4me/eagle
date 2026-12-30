@@ -47,7 +47,9 @@ class BankAccountController extends Controller
             $modules = [];
         }
 
-        return view('bank-accounts.create', compact('modules'));
+        $moduleOptions = config('woob_modules', []);
+
+        return view('bank-accounts.create', compact('modules', 'moduleOptions'));
     }
 
     /**
@@ -62,6 +64,8 @@ class BankAccountController extends Controller
             'backend' => ['required', 'string', 'regex:/^[A-Za-z0-9_]+$/'],
             'login' => ['nullable', 'string', 'max:255'],
             'password' => ['nullable', 'string', 'max:255'],
+            'module_options' => ['sometimes', 'array'],
+            'module_options.*' => ['nullable', 'string', 'max:255'],
             'extra_options' => ['nullable', 'string', 'max:2000'],
             // Only import woob operations from this date on (empty = whole history).
             'sync_since' => ['nullable', 'date_format:Y-m-d'],
@@ -203,6 +207,8 @@ class BankAccountController extends Controller
             'backend' => ['required', 'string', 'regex:/^[A-Za-z0-9_]+$/'],
             'login' => ['nullable', 'string', 'max:255'],
             'password' => ['nullable', 'string', 'max:255'],
+            'module_options' => ['sometimes', 'array'],
+            'module_options.*' => ['nullable', 'string', 'max:255'],
             'extra_options' => ['nullable', 'string', 'max:2000'],
         ]);
 
@@ -231,11 +237,30 @@ class BankAccountController extends Controller
         if (! empty($data['password'])) {
             $credentials['password'] = $data['password'];
         }
+        foreach ($this->parseModuleOptions($data) as $key => $value) {
+            $credentials[$key] = $value;
+        }
         foreach ($this->parseExtraOptions($data['extra_options'] ?? null) as $key => $value) {
             $credentials[$key] = $value;
         }
 
         return $credentials === [] ? null : $credentials;
+    }
+
+    private function parseModuleOptions(array $data): array
+    {
+        $definitions = config('woob_modules.'.($data['backend'] ?? ''), []);
+        $options = [];
+        foreach ($data['module_options'] ?? [] as $key => $value) {
+            if (! is_string($key) || ! array_key_exists($key, $definitions)) {
+                throw ValidationException::withMessages(['module_options' => __('messages.invalid_option_name', ['key' => $key])]);
+            }
+            if ($value !== null && $value !== '') {
+                $options[$key] = $value;
+            }
+        }
+
+        return $options;
     }
 
     /**

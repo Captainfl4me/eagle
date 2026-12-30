@@ -19,6 +19,8 @@ class FakeWoobClient extends WoobClient
     /** @var array<int, array{name: string, description: string}> */
     public array $modules = [];
 
+    public array $accountCalls = [];
+
     public ?WoobException $exception = null;
 
     public ?int $exceptionAfter = null;
@@ -52,6 +54,7 @@ class FakeWoobClient extends WoobClient
 
     public function listAccounts(string $module, ?array $credentials): array
     {
+        $this->accountCalls[] = ['module' => $module, 'credentials' => $credentials];
         if ($this->exception) {
             throw $this->exception;
         }

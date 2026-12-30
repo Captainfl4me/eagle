@@ -18,6 +18,8 @@ return [
         'modules_missing_help' => 'Les modules woob installés n\'ont pas pu être listés. Saisissez le nom du module manuellement, ex. cragr.',
         'login' => 'Identifiant',
         'password' => 'Mot de passe',
+        'website' => 'Caisse régionale',
+        'select_option' => 'Sélectionnez…',
         'credentials_help' => 'Laissez l\'identifiant et le mot de passe vides pour utiliser la configuration woob du serveur.',
         'sync_since' => 'Importer les transactions depuis (facultatif)',
         'sync_since_help' => 'Laissez vide pour importer tout l\'historique disponible. Les opérations plus anciennes sont ignorées à chaque synchronisation.',

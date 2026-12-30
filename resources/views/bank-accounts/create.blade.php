@@ -64,6 +64,28 @@
                         <input type="password" name="password" id="password" autocomplete="new-password" class="input">
                     </div>
                 </div>
+                @php($selectedBackend = old('backend'))
+                <div id="module-options">
+                    @foreach ($moduleOptions as $module => $options)
+                        <div data-module-options-for="{{ $module }}" class="{{ $selectedBackend === $module ? 'grid gap-4 sm:grid-cols-2' : 'hidden' }}">
+                            @foreach ($options as $key => $option)
+                                <div>
+                                    <label for="module-option-{{ $module }}-{{ $key }}" class="label">{{ __($option['label']) }}</label>
+                                    @if (isset($option['choices']))
+                                        <select name="module_options[{{ $key }}]" id="module-option-{{ $module }}-{{ $key }}" class="input" data-module-option data-option-key="{{ $key }}" data-required="{{ ! empty($option['required']) ? '1' : '0' }}" @disabled($selectedBackend !== $module)>
+                                            <option value="">{{ __('bank_accounts.create.select_option') }}</option>
+                                            @foreach ($option['choices'] as $value => $label)
+                                                <option value="{{ $value }}" @selected(old('module_options.'.$key, $option['default'] ?? '') === $value)>{{ $label }} ({{ $value }})</option>
+                                            @endforeach
+                                        </select>
+                                    @else
+                                        <input type="text" name="module_options[{{ $key }}]" id="module-option-{{ $module }}-{{ $key }}" value="{{ old('module_options.'.$key, $option['default'] ?? '') }}" class="input" data-module-option data-option-key="{{ $key }}" data-required="{{ ! empty($option['required']) ? '1' : '0' }}" @disabled($selectedBackend !== $module)>
+                                    @endif
+                                </div>
+                            @endforeach
+                        </div>
+                    @endforeach
+                </div>
                 <p class="help">{{ __('bank_accounts.create.credentials_help') }}</p>
                 <div>
                     <label for="sync_since" class="label">{{ __('bank_accounts.create.sync_since') }}</label>

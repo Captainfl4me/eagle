@@ -18,6 +18,8 @@ return [
         'modules_missing_help' => 'The installed woob modules could not be listed. Type the module name manually, e.g. cragr.',
         'login' => 'Login',
         'password' => 'Password',
+        'website' => 'Regional branch',
+        'select_option' => 'Select…',
         'credentials_help' => 'Leave login and password empty to use the server\'s own woob configuration.',
         'sync_since' => 'Import transactions since (optional)',
         'sync_since_help' => 'Leave empty to import the whole available history. Older operations are ignored on every sync.',

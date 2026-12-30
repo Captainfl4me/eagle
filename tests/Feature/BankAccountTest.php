@@ -35,6 +35,7 @@ class BankAccountTest extends TestCase
             'backend' => 'cragr',
             'login' => 'jane',
             'password' => 's3cret',
+            'module_options' => [],
             'extra_options' => null,
         ], $overrides);
     }
@@ -76,6 +77,9 @@ class BankAccountTest extends TestCase
         $response->assertOk();
         $response->assertSee('<select name="backend"', false);
         $response->assertSee('value="cragr"', false);
+        $response->assertSee('data-module-options-for="cragr"', false);
+        $response->assertSee('name="module_options[website]"', false);
+        $response->assertSee('value="www.ca-paris.fr"', false);
         $response->assertSee('Credit Agricole');
         $response->assertSee('enter manually', false);
         // Account picker: Check connection button, advanced options collapsed by default.
@@ -150,6 +154,16 @@ class BankAccountTest extends TestCase
         $this->assertStringNotContainsString('jane', $raw);
     }
 
+    public function test_store_accepts_adaptive_module_options()
+    {
+        $response = $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
+            'module_options' => ['website' => 'www.ca-paris.fr'],
+        ]));
+
+        $response->assertRedirect(route('profile'));
+        $this->assertSame('www.ca-paris.fr', BankAccount::sole()->credentials['website']);
+    }
+
     public function test_store_creates_multiple_accounts_at_once_with_woob_labels()
     {
         $response = $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
@@ -189,6 +203,9 @@ class BankAccountTest extends TestCase
         $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
             'account_selection' => json_encode([]),
         ]))->assertSessionHasErrors('account_selection');
+        $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
+            'module_options' => ['unknown' => 'value'],
+        ]))->assertSessionHasErrors('module_options');
 
         $this->assertDatabaseCount('bank_accounts', 0);
     }
@@ -564,9 +581,11 @@ class BankAccountTest extends TestCase
             'backend' => 'cragr',
             'login' => 'jane',
             'password' => 's3cret',
+            'module_options' => ['website' => 'www.ca-paris.fr'],
         ]);
 
         $response->assertOk()->assertJsonPath('accounts.0.account_id', '73941722595');
+        $this->assertSame('www.ca-paris.fr', $fake->accountCalls[0]['credentials']['website']);
         $this->assertDatabaseCount('bank_accounts', 0); // helper never persists
     }
 

@@ -109,14 +109,16 @@ All configuration is done via `-e` flags or the `environment:` section in compos
 | `SESSION_ENCRYPT` | `true` | Encrypt session payload at rest |
 | `CACHE_STORE` | `file` | Cache driver |
 | `QUEUE_CONNECTION` | `database` | Queue driver. Supervisor starts and restarts the worker automatically for `database`; `sync` runs jobs inline without a worker |
-| `DB_QUEUE_RETRY_AFTER` | `600` | Queue retry delay; must exceed the 540s job timeout |
+| `DB_QUEUE_RETRY_AFTER` | `600` | Minimum queue retry delay; lower values are raised 60s above the job timeout |
 | `TRUSTED_PROXIES` | *(unset)* | Comma-separated proxy IPs/CIDRs whose `X-Forwarded-*` headers are trusted. Set to your reverse proxy's IP when terminating TLS |
 | `WOOB_BINARY` | `boobank` on the host, `woob` in Docker | woob CLI binary (`boobank` or `woob` for the unified 3.x CLI) |
 | `WOOB_DATADIR` | `/opt/woob-data/woob` in Docker | Woob repository metadata and downloaded stable modules |
-| `WOOB_TIMEOUT` | `480` | Per-process timeout, including up to 300s for strong authentication |
+| `WOOB_TIMEOUT` | `480` | Per-process timeout, including up to 300s for strong authentication; the job timeout is 60s higher |
 | `WOOB_MAX_OPERATIONS` | `200` | Hard cap on operations per sync (0 = unlimited) |
 | `WOOB_KNOWN_STREAK` | `10` | Stop after N consecutive known operations (0 = disable early stopping) |
-| `WOOB_CLAIM_TTL` | `660` | Seconds after which an abandoned sync claim expires |
+| `WOOB_CLAIM_TTL` | `660` | Minimum seconds after which an abandoned sync claim expires; lower values are raised 60s above the queue retry delay |
+
+Bank-sync timeouts are calculated together: `job = WOOB_TIMEOUT + 60`, `retry = max(DB_QUEUE_RETRY_AFTER, job + 60)`, and `claim = max(WOOB_CLAIM_TTL, retry + 60)`. Higher configured values are preserved, while lower legacy values are raised automatically to prevent overlapping queue attempts and claim recovery.
 
 ### Pinning APP_KEY (important for production)
 
@@ -146,6 +148,8 @@ When serving over HTTPS behind a reverse proxy (Traefik, Nginx, Caddy):
 
 The official Docker image bundles Woob from the pinned development commit `851379c4` (24 December 2026), which contains the Banque Postale fix !1146 not yet available in a stable release. The `bp` and `linebourse` modules are overridden from `/opt/woob-dev-modules`; other modules continue to use the stable repository. Firefox ESR and geckodriver 0.37.1 are included for the Banque Postale Selenium login, and the Woob/geckodriver archives plus the stable repository keyring are verified with SHA-256 during the build.
 
+The reviewed `docker/patches/bp-timeouts.patch` is applied before the runtime modules are copied. It reduces the implicit Selenium wait from 300s to 15s and makes strong-authentication polling expire after 300s instead of looping indefinitely, preserving time for history retrieval within `WOOB_TIMEOUT`. The build compiles the patched files, tests the polling deadline with a fake clock, and imports both overridden modules to catch syntax and dependency errors.
+
 The image configures `HOME=/data` for persistent configuration and session data, and `WOOB_DATADIR=/opt/woob-data/woob` for repository metadata. The entrypoint rewrites `sources.list` at each boot so an existing `/data` volume cannot reactivate an older `bp` module. The container needs internet access for stable modules and bank websites.
 
 To use bank sync:
@@ -154,7 +158,7 @@ To use bank sync:
 2. Keep `QUEUE_CONNECTION=database` (the default). Supervisor starts `php artisan queue:work` automatically and restarts it if it exits; custom images must run a supervised worker themselves.
 3. Configure `WOOB_TIMEOUT`, etc. as needed. `WOOB_BINARY` defaults to `woob` in the image; override it only for a classic `boobank` setup.
 
-For non-Docker installations, install Woob on the host (`pip install woob` or `apt install weboob`), configure `WOOB_BINARY`, set `QUEUE_CONNECTION=database`, and run `php artisan queue:work`. Using the Banque Postale development fix additionally requires the same pinned commit, Firefox ESR/geckodriver, and the local `bp`/`linebourse` override described above.
+For non-Docker installations, install Woob on the host (`pip install woob` or `apt install weboob`), configure `WOOB_BINARY`, set `QUEUE_CONNECTION=database`, and run `php artisan queue:work`. Using the Banque Postale development fix additionally requires the same pinned commit and timeout patch, Firefox ESR/geckodriver, and the local `bp`/`linebourse` override described above.
 
 Without Woob, all manual features (budgets, transactions, reallocations) work normally.
 

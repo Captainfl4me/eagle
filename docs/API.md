@@ -533,7 +533,7 @@ All routes require authentication. Owner-scoped. The account list lives on the *
 | `backend` | string | ✅ | woob module name (`^[A-Za-z0-9_]+$`) |
 | `login` | string | ❌ | Bank login |
 | `password` | string | ❌ | Bank password |
-| `module_options` | object | ❌ | Adaptive options from `config/woob_modules.php`; required options are enforced when credentials are supplied and configured choices are validated |
+| `module_options` | object | ❌ | Adaptive options from `config/woob_modules.php`; they require login, password, or advanced options, required options are enforced and configured choices are validated |
 | `extra_options` | string | ❌ | `key=value` lines (max 2000 chars) for module-specific options |
 
 **Returns**: JSON — either the account list:
@@ -559,7 +559,7 @@ or an error (HTTP 422): `{"error": "..."}` (credentials redacted).
 | `backend` | string | ✅ | woob module name |
 | `login` | string | ❌ | Bank login |
 | `password` | string | ❌ | Bank password |
-| `module_options` | object | ❌ | Adaptive options from `config/woob_modules.php`; required options are enforced when credentials are supplied and configured choices are validated |
+| `module_options` | object | ❌ | Adaptive options from `config/woob_modules.php`; they require login, password, or advanced options, required options are enforced and configured choices are validated |
 | `extra_options` | string | ❌ | `key=value` lines |
 | `sync_since` | string `Y-m-d` | ❌ | Only import operations from this date on (empty = whole history) |
 

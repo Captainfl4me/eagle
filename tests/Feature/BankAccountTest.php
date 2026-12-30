@@ -75,6 +75,8 @@ class BankAccountTest extends TestCase
         $response = $this->actingAs($this->user)->get(route('bank-accounts.create'));
 
         $response->assertOk();
+        $this->assertTrue(config('woob_modules.cragr.website.required'));
+        $this->assertCount(39, config('woob_modules.cragr.website.choices'));
         $response->assertSee('<select name="backend"', false);
         $response->assertSee('value="cragr"', false);
         $response->assertSee('data-module-options-for="cragr"', false);
@@ -125,6 +127,27 @@ class BankAccountTest extends TestCase
         $response->assertOk();
         $response->assertSee('<input type="text" name="backend"', false);
         $response->assertDontSee('<select name="backend"', false);
+    }
+
+    public function test_create_page_preserves_a_manual_backend_missing_from_the_module_list()
+    {
+        $this->app->instance(WoobClient::class, new FakeWoobClient(modules: [
+            ['name' => 'other', 'description' => 'Other module'],
+        ]));
+
+        $response = $this->actingAs($this->user)
+            ->withSession(['_old_input' => [
+                'backend' => 'cragr',
+                'login' => 'jane',
+                'module_options' => ['website' => 'www.ca-paris.fr'],
+            ]])
+            ->get(route('bank-accounts.create'));
+
+        $response->assertOk();
+        $response->assertSee('<input type="text" name="backend" id="backend" value="cragr"', false);
+        $response->assertDontSee('<select name="backend"', false);
+        $response->assertSee('data-module-options-for="cragr" class="grid gap-4 sm:grid-cols-2"', false);
+        $response->assertSee('<option value="www.ca-paris.fr" selected>', false);
     }
 
     public function test_store_creates_account_with_credentials_encrypted_at_rest()
@@ -180,6 +203,18 @@ class BankAccountTest extends TestCase
         $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
             'module_options' => [],
         ]))->assertSessionHasErrors('module_options.website');
+
+        $this->assertDatabaseCount('bank_accounts', 0);
+    }
+
+    public function test_store_rejects_adaptive_module_options_without_credentials()
+    {
+        $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
+            'login' => '',
+            'password' => '',
+            'module_options' => ['website' => 'www.ca-paris.fr'],
+            'extra_options' => '',
+        ]))->assertSessionHasErrors('module_options');
 
         $this->assertDatabaseCount('bank_accounts', 0);
     }
@@ -635,7 +670,54 @@ class BankAccountTest extends TestCase
             'module_options' => ['website' => 'https://bank.example'],
         ])->assertStatus(422)->assertJsonValidationErrors('module_options.website');
 
+        $response = $this->actingAs($this->user)->postJson(route('bank-accounts.accounts'), $payload + [
+            'module_options' => ['website' => str_repeat('a', 256)],
+        ]);
+        $response->assertStatus(422)->assertJsonValidationErrors('module_options.website');
+        $message = $response->json('errors')['module_options.website'][0];
+        $this->assertStringContainsString('Regional branch', $message);
+        $this->assertStringNotContainsString('module_options.website', $message);
+
         $this->assertSame([], $fake->accountCalls);
+    }
+
+    public function test_accounts_endpoint_rejects_adaptive_module_options_without_credentials()
+    {
+        $fake = new FakeWoobClient;
+        $this->app->instance(WoobClient::class, $fake);
+
+        $this->actingAs($this->user)->postJson(route('bank-accounts.accounts'), [
+            'backend' => 'cragr',
+            'login' => '',
+            'password' => '',
+            'module_options' => ['website' => 'www.ca-paris.fr'],
+            'extra_options' => '',
+        ])->assertStatus(422)->assertJsonValidationErrors('module_options');
+
+        $this->assertSame([], $fake->accountCalls);
+    }
+
+    public function test_accounts_endpoint_credential_presence_matches_trimmed_client_semantics()
+    {
+        $fake = new FakeWoobClient;
+        $this->app->instance(WoobClient::class, $fake);
+        $payload = [
+            'backend' => 'cragr',
+            'login' => '0',
+            'password' => '',
+            'module_options' => ['website' => 'www.ca-paris.fr'],
+            'extra_options' => '',
+        ];
+
+        $this->actingAs($this->user)->postJson(route('bank-accounts.accounts'), $payload)
+            ->assertOk();
+        $this->assertSame('0', $fake->accountCalls[0]['credentials']['login']);
+
+        $payload['login'] = ' ';
+        $this->actingAs($this->user)->postJson(route('bank-accounts.accounts'), $payload)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('module_options');
+        $this->assertCount(1, $fake->accountCalls);
     }
 
     public function test_accounts_endpoint_returns_422_on_woob_failure_or_bad_input()

@@ -69,7 +69,7 @@ class BankAccountController extends Controller
             'extra_options' => ['nullable', 'string', 'max:2000'],
             // Only import woob operations from this date on (empty = whole history).
             'sync_since' => ['nullable', 'date_format:Y-m-d'],
-        ]);
+        ], [], $this->moduleValidationAttributes());
 
         // Decode and validate the selection into account_id => name pairs.
         $selection = json_decode((string) $data['account_selection'], true);
@@ -210,7 +210,7 @@ class BankAccountController extends Controller
             'module_options' => ['sometimes', 'array'],
             'module_options.*' => ['nullable', 'string', 'max:255'],
             'extra_options' => ['nullable', 'string', 'max:2000'],
-        ]);
+        ], [], $this->moduleValidationAttributes());
 
         try {
             $accounts = app(WoobClient::class)->listAccounts($data['backend'], $this->buildCredentials($data));
@@ -230,22 +230,51 @@ class BankAccountController extends Controller
      */
     private function buildCredentials(array $data): ?array
     {
+        $moduleOptions = $this->parseModuleOptions($data);
+        $extraOptions = $this->parseExtraOptions($data['extra_options'] ?? null);
+        $hasLogin = $this->hasCredentialValue($data['login'] ?? null);
+        $hasPassword = $this->hasCredentialValue($data['password'] ?? null);
+
+        if ($moduleOptions !== [] && ! $hasLogin && ! $hasPassword && $extraOptions === []) {
+            throw ValidationException::withMessages([
+                'module_options' => __('bank_accounts.create.options_require_credentials'),
+            ]);
+        }
+
         $credentials = [];
-        if (! empty($data['login'])) {
+        if ($hasLogin) {
             $credentials['login'] = $data['login'];
         }
-        if (! empty($data['password'])) {
+        if ($hasPassword) {
             $credentials['password'] = $data['password'];
         }
-        foreach ($this->parseModuleOptions($data) as $key => $value) {
+        foreach ($moduleOptions as $key => $value) {
             $credentials[$key] = $value;
         }
-        foreach ($this->parseExtraOptions($data['extra_options'] ?? null) as $key => $value) {
+        foreach ($extraOptions as $key => $value) {
             $credentials[$key] = $value;
         }
         $this->validateRequiredModuleOptions($data, $credentials);
 
         return $credentials === [] ? null : $credentials;
+    }
+
+    private function hasCredentialValue(mixed $value): bool
+    {
+        return is_string($value) && trim($value) !== '';
+    }
+
+    private function moduleValidationAttributes(): array
+    {
+        $attributes = ['module_options' => __('bank_accounts.create.module_options')];
+
+        foreach (config('woob_modules', []) as $options) {
+            foreach ($options as $key => $definition) {
+                $attributes['module_options.'.$key] = __($definition['label']);
+            }
+        }
+
+        return $attributes;
     }
 
     private function validateRequiredModuleOptions(array $data, array $credentials): void

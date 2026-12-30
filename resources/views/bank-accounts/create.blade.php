@@ -27,23 +27,28 @@
 
             <section aria-labelledby="bank-connection-title" class="space-y-5">
                 <h2 id="bank-connection-title" class="text-lg font-semibold">{{ __('bank_accounts.create.connect_title') }}</h2>
+                @php
+                    $oldBackend = old('backend');
+                    $moduleNames = array_column($modules, 'name');
+                    $isManualBackend = $oldBackend !== null && $oldBackend !== '' && ! in_array($oldBackend, $moduleNames, true);
+                @endphp
                 <div>
                     <div class="flex flex-wrap items-center justify-between gap-2">
                         <label for="backend" class="label">{{ __('bank_accounts.create.backend') }}</label>
-                        @if (!empty($modules))
+                        @if (!empty($modules) && ! $isManualBackend)
                             <button type="button" id="backend-manual-toggle" class="link text-sm">{{ __('bank_accounts.create.enter_manually') }}</button>
                         @endif
                     </div>
                     <div id="backend-field">
-                        @if (!empty($modules))
+                        @if (!empty($modules) && ! $isManualBackend)
                             <select name="backend" id="backend" required class="input">
-                                <option value="" disabled @selected(old('backend') === null)>{{ __('bank_accounts.create.select_module') }}</option>
+                                <option value="" disabled @selected($oldBackend === null || $oldBackend === '')>{{ __('bank_accounts.create.select_module') }}</option>
                                 @foreach ($modules as $module)
-                                    <option value="{{ $module['name'] }}" @selected(old('backend') === $module['name'])>{{ $module['name'] }}@if ($module['description']) — {{ $module['description'] }}@endif</option>
+                                    <option value="{{ $module['name'] }}" @selected($oldBackend === $module['name'])>{{ $module['name'] }}@if ($module['description']) — {{ $module['description'] }}@endif</option>
                                 @endforeach
                             </select>
                         @else
-                            <input type="text" name="backend" id="backend" value="{{ old('backend') }}" placeholder="{{ __('bank_accounts.create.backend_placeholder') }}" required class="input">
+                            <input type="text" name="backend" id="backend" value="{{ $oldBackend }}" placeholder="{{ __('bank_accounts.create.backend_placeholder') }}" required class="input">
                         @endif
                     </div>
                     <p class="help">
@@ -64,7 +69,7 @@
                         <input type="password" name="password" id="password" autocomplete="new-password" class="input">
                     </div>
                 </div>
-                @php($selectedBackend = old('backend'))
+                @php($selectedBackend = $oldBackend)
                 <div id="module-options">
                     @foreach ($moduleOptions as $module => $options)
                         <div data-module-options-for="{{ $module }}" class="{{ $selectedBackend === $module ? 'grid gap-4 sm:grid-cols-2' : 'hidden' }}">

@@ -55,9 +55,9 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('Credit Agricole requires a regional branch only when credentials are provided', async ({ page }) => {
-    let requestPayload;
+    const requestPayloads = [];
     await page.route('**/bank-accounts/accounts', async (route) => {
-        requestPayload = route.request().postDataJSON();
+        requestPayloads.push(route.request().postDataJSON());
         await route.fulfill({
             contentType: 'application/json',
             body: JSON.stringify({ accounts: [] }),
@@ -68,23 +68,51 @@ test('Credit Agricole requires a regional branch only when credentials are provi
     await chooseCragr(page);
     const website = page.locator('#module-option-cragr-website');
     await expect(website).toBeVisible();
-    await expect(website).toBeEnabled();
+    await expect(website).toBeDisabled();
     expect(await website.evaluate((field) => field.required)).toBe(false);
 
     await page.locator('#login').fill('jane');
+    await expect(website).toBeEnabled();
     expect(await website.evaluate((field) => field.required)).toBe(true);
     await page.locator('#check-connection').click();
     expect(await website.evaluate((field) => field.validity.valueMissing)).toBe(true);
-    expect(requestPayload).toBeUndefined();
+    expect(requestPayloads).toHaveLength(0);
 
     await website.selectOption('www.ca-paris.fr');
     await page.locator('#check-connection').click();
     await expect(page.locator('#check-connection-hint')).toContainText('Connection OK');
-    expect(requestPayload.module_options).toEqual({ website: 'www.ca-paris.fr' });
+    expect(requestPayloads).toHaveLength(1);
+    expect(requestPayloads[0].module_options).toEqual({ website: 'www.ca-paris.fr' });
 
     await page.locator('#advanced-options summary').click();
     await page.locator('#extra_options').fill('website=www.ca-normandie.fr');
     expect(await website.evaluate((field) => field.required)).toBe(false);
+});
+
+test('Credit Agricole empty advanced option preserves validation feedback', async ({ page }) => {
+    const requestPayloads = [];
+    page.on('request', (request) => {
+        if (request.url().includes('/bank-accounts/accounts')) {
+            requestPayloads.push(request.postDataJSON());
+        }
+    });
+
+    await page.goto('/bank-accounts/create');
+    await chooseCragr(page);
+    await page.locator('#login').fill('jane');
+    await page.locator('#advanced-options summary').click();
+    await page.locator('#extra_options').fill('website=');
+
+    const website = page.locator('#module-option-cragr-website');
+    expect(await website.evaluate((field) => field.required)).toBe(true);
+    await page.locator('#check-connection').click();
+    expect(await website.evaluate((field) => field.validity.valueMissing)).toBe(true);
+    expect(requestPayloads).toHaveLength(0);
+
+    await website.selectOption('www.ca-paris.fr');
+    await page.locator('#check-connection').click();
+    await expect(page.locator('#check-connection-hint')).toContainText('Regional branch');
+    expect(requestPayloads).toHaveLength(1);
 });
 
 test('Credit Agricole server validation preserves the form input', async ({ page }) => {

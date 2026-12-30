@@ -39,11 +39,18 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function hasExtraOption(key) {
         const raw = document.getElementById('extra_options')?.value || '';
-        return raw.split(/\r\n|\r|\n/).some((line) => {
+        let value = null;
+        raw.split(/\r\n|\r|\n/).forEach((line) => {
             const trimmed = line.trim();
+            if (trimmed === '' || trimmed.startsWith('#')) {
+                return;
+            }
             const separator = trimmed.indexOf('=');
-            return separator !== -1 && trimmed.slice(0, separator).trim() === key;
+            if (separator !== -1 && trimmed.slice(0, separator).trim() === key) {
+                value = trimmed.slice(separator + 1).trim();
+            }
         });
+        return value !== null && value !== '';
     }
 
     function refreshModuleOptions() {
@@ -53,8 +60,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const active = group.dataset.moduleOptionsFor === backend;
             group.classList.toggle('hidden', !active);
             group.querySelectorAll('[data-module-option]').forEach((field) => {
-                field.disabled = !active;
-                field.required = active && field.dataset.required === '1' && credentialsProvided && !hasExtraOption(field.dataset.optionKey);
+                field.disabled = !active || !credentialsProvided;
+                field.required = active && credentialsProvided && field.dataset.required === '1' && !hasExtraOption(field.dataset.optionKey);
             });
         });
     }
@@ -69,7 +76,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function getModuleOptions() {
         const values = {};
-        document.querySelectorAll('[data-module-options-for]:not(.hidden) [data-module-option]').forEach((field) => {
+        document.querySelectorAll('[data-module-options-for]:not(.hidden) [data-module-option]:not(:disabled)').forEach((field) => {
             values[field.dataset.optionKey] = field.value;
         });
         return values;
@@ -180,7 +187,10 @@ document.addEventListener('DOMContentLoaded', () => {
             });
             const data = await res.json();
             if (!res.ok || data.error) {
-                hint.textContent = i18n.connectionFailed + (data.error || res.statusText);
+                const validationMessage = data.errors
+                    ? Object.values(data.errors).flat().join(' ')
+                    : data.message;
+                hint.textContent = i18n.connectionFailed + (data.error || validationMessage || res.statusText);
                 return;
             }
 

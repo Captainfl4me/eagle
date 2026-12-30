@@ -42,6 +42,8 @@ RUN apt-get update \
 
 COPY docker/patches/bp-timeouts.patch docker/tests/bp_polling_test.py docker/tests/bp_import_test.py docker/tests/bp_login_fallback_test.py /tmp/
 COPY docker/patches/woob-selenium.patch /tmp/woob-selenium.patch
+COPY docker/patches/woob-module-paths.patch /tmp/woob-module-paths.patch
+COPY docker/tests/woob_module_paths_test.py /tmp/woob_module_paths_test.py
 
 RUN curl -fsSL "https://gitlab.com/woob/woob/-/archive/${WOOB_COMMIT}/woob-${WOOB_COMMIT}.tar.gz" -o /tmp/woob.tar.gz \
     && echo '41a91794acc3bf530815f40109c3b6c7d77955d18b685880882be2758ea88935  /tmp/woob.tar.gz' | sha256sum -c - \
@@ -49,6 +51,7 @@ RUN curl -fsSL "https://gitlab.com/woob/woob/-/archive/${WOOB_COMMIT}/woob-${WOO
     && tar -xzf /tmp/woob.tar.gz -C /tmp/woob-src --strip-components=1 \
     && patch -d /tmp/woob-src -p1 < /tmp/bp-timeouts.patch \
     && patch -d /tmp/woob-src -p1 < /tmp/woob-selenium.patch \
+    && patch -d /tmp/woob-src -p1 < /tmp/woob-module-paths.patch \
     && PYTHONPYCACHEPREFIX=/tmp/woob-pycache python3 -m py_compile /tmp/woob-src/modules/bp/browser.py /tmp/woob-src/modules/bp/pages/login.py \
     && python3 /tmp/bp_polling_test.py /tmp/woob-src/modules/bp/pages/login.py \
     && cp -a /tmp/woob-src/modules/bp /tmp/woob-src/modules/linebourse /opt/woob-dev-modules/ \
@@ -78,10 +81,11 @@ RUN curl -fsSL "https://gitlab.com/woob/woob/-/archive/${WOOB_COMMIT}/woob-${WOO
     && env HOME=/tmp/woob-build WOOB_DATADIR=/opt/woob-data/woob /opt/woob/bin/woob config info bp \
     && /opt/woob/bin/python /tmp/bp_import_test.py /opt/woob-dev-modules \
     && /opt/woob/bin/python /tmp/bp_login_fallback_test.py /opt/woob-dev-modules \
+    && /opt/woob/bin/python /tmp/woob_module_paths_test.py \
     && curl -fsSL "https://github.com/mozilla/geckodriver/releases/download/v${GECKODRIVER_VERSION}/geckodriver-v${GECKODRIVER_VERSION}-linux64.tar.gz" -o /tmp/geckodriver.tar.gz \
     && echo 'e815130ea95983e162ae91843b48d3a3ce991735635fce83a647afde21e09f7e  /tmp/geckodriver.tar.gz' | sha256sum -c - \
     && tar -xzf /tmp/geckodriver.tar.gz -C /usr/local/bin \
-    && rm -rf /tmp/woob-src /tmp/woob-build /tmp/woob-pycache /tmp/woob.tar.gz /tmp/woob-trusted.gpg /tmp/geckodriver.tar.gz /tmp/bp-timeouts.patch /tmp/woob-selenium.patch /tmp/bp_polling_test.py /tmp/bp_import_test.py /tmp/bp_login_fallback_test.py
+    && rm -rf /tmp/woob-src /tmp/woob-build /tmp/woob-pycache /tmp/woob.tar.gz /tmp/woob-trusted.gpg /tmp/geckodriver.tar.gz /tmp/bp-timeouts.patch /tmp/woob-selenium.patch /tmp/woob-module-paths.patch /tmp/bp_polling_test.py /tmp/bp_import_test.py /tmp/bp_login_fallback_test.py /tmp/woob_module_paths_test.py
 
 # ---------------------------------------------------------------------------
 # Stage 4: Runtime image — PHP 8.4 required (composer.lock pins Symfony to >=8.4.1)

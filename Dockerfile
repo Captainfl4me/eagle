@@ -65,6 +65,7 @@ RUN python3 -m venv /opt/woob \
         pycryptodome \
         xlrd \
         cloudscraper \
+        chompjs \
         jwt \
         openai \
     && ln -s /opt/woob/bin/woob /usr/local/bin/woob

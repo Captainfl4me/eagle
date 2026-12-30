@@ -1,0 +1,38 @@
+--- a/modules/bp/browser.py
++++ b/modules/bp/browser.py
+@@ -180,7 +180,7 @@
+         self.username = config["login"].get()
+         self.password = config["password"].get()
+         self.resume = config["resume"].get()
+-        self.driver.implicitly_wait(300)
++        self.driver.implicitly_wait(15)
+ 
+     def do_login(self):
+         # go to login page
+--- a/modules/bp/pages/login.py
++++ b/modules/bp/pages/login.py
+@@ -32,6 +32,7 @@
+ from woob.exceptions import (
+     ActionNeeded,
+     ActionType,
++    AppValidationExpired,
+     BrowserIncorrectPassword,
+     BrowserQuestion,
+     BrowserUnavailable,
+@@ -354,7 +355,7 @@
+         self.logger.debug(f"polling_url={self.polling_url}")
+ 
+         timeout = time.time() + 300.00
+-        while True:
++        while time.time() < timeout:
+             réponse = self.browser.open(self.polling_url, page=RawPage)
+             self.logger.debug(
+                 f"réponse.page = {réponse.page} compte à rebours = {timeout - time.time()} "
+@@ -365,6 +366,7 @@
+                 return réponse
+ 
+             time.sleep(10)
++        raise AppValidationExpired()
+ 
+ 
+ class Validated2FAPage(MyHTMLPage):

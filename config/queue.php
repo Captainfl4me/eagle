@@ -1,5 +1,9 @@
 <?php
 
+use App\Support\BankSyncTimeouts;
+
+$timeouts = BankSyncTimeouts::fromEnvironment();
+
 return [
 
     /*
@@ -40,7 +44,7 @@ return [
             'connection' => env('DB_QUEUE_CONNECTION'),
             'table' => env('DB_QUEUE_TABLE', 'jobs'),
             'queue' => env('DB_QUEUE', 'default'),
-            'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 600),
+            'retry_after' => $timeouts['retry'],
             'after_commit' => false,
         ],
 

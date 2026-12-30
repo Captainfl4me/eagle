@@ -211,6 +211,38 @@ class WoobClientTest extends TestCase
         $this->assertSame('Checking', $accounts[0]['label']);
     }
 
+    public function test_empty_account_list_surfaces_backend_errors_and_redacts_credentials()
+    {
+        $client = $this->clientWithRunner(null, [
+            'stdout' => '[]',
+            'stderr' => 'Bug(eagle_preview): No online banking service for jane / s3cret',
+            'exitCode' => 0,
+        ], $captured);
+
+        try {
+            $client->listAccounts('bp', ['login' => 'jane', 'password' => 's3cret']);
+            $this->fail('Expected WoobException');
+        } catch (WoobException $e) {
+            $this->assertStringContainsString('Bug(eagle_preview): No online banking service', $e->getMessage());
+            $this->assertStringContainsString('***', $e->getMessage());
+            $this->assertStringNotContainsString('jane', $e->getMessage());
+            $this->assertStringNotContainsString('s3cret', $e->getMessage());
+        }
+
+        $this->assertDirectoryDoesNotExist($captured['workdir']);
+    }
+
+    public function test_empty_account_list_without_backend_errors_remains_empty()
+    {
+        $client = $this->clientWithRunner(null, [
+            'stdout' => '[]',
+            'stderr' => '',
+            'exitCode' => 0,
+        ], $captured);
+
+        $this->assertSame([], $client->listAccounts('bp', null));
+    }
+
     public function test_non_zero_exit_throws_and_redacts_credentials_from_output()
     {
         $client = $this->clientWithRunner(null, [

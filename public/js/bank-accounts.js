@@ -116,6 +116,11 @@ document.addEventListener('DOMContentLoaded', () => {
     const hint = document.getElementById('check-connection-hint');
     const accountsArea = document.getElementById('accounts-area');
 
+    const setHint = (message, isError = false) => {
+        hint.textContent = message;
+        hint.classList.toggle('connection-error', isError);
+    };
+
     const inputClasses = 'input';
 
     /*
@@ -157,17 +162,18 @@ document.addEventListener('DOMContentLoaded', () => {
         // The account is named after its id server-side (no woob label here).
         input.addEventListener('input', syncSelection);
         syncSelection();
-        hint.textContent = '';
+        setHint('');
         input.focus();
     });
 
     checkButton.addEventListener('click', async () => {
+        setHint('');
         if (!validateModuleOptions()) {
             return;
         }
         checkButton.disabled = true;
         checkButton.setAttribute('aria-busy', 'true');
-        hint.textContent = i18n.contacting;
+        setHint(i18n.contacting);
 
         try {
             const res = await fetch(checkButton.dataset.url, {
@@ -190,17 +196,19 @@ document.addEventListener('DOMContentLoaded', () => {
                 const validationMessage = data.errors
                     ? Object.values(data.errors).flat().join(' ')
                     : data.message;
-                hint.textContent = i18n.connectionFailed + (data.error || validationMessage || res.statusText);
+                setHint(i18n.connectionFailed + (data.error || validationMessage || res.statusText), true);
                 return;
             }
 
             const accounts = data.accounts || [];
             renderAccountCards(accounts);
-            hint.textContent = accounts.length
-                ? i18n.connectionOk.replace(':count', () => accounts.length)
-                : i18n.connectionOkNone;
+            setHint(
+                accounts.length
+                    ? i18n.connectionOk.replace(':count', () => accounts.length)
+                    : i18n.connectionOkNone,
+            );
         } catch (e) {
-            hint.textContent = i18n.connectionFailed + e.message;
+            setHint(i18n.connectionFailed + e.message, true);
         } finally {
             checkButton.disabled = false;
             checkButton.removeAttribute('aria-busy');
@@ -285,7 +293,7 @@ document.addEventListener('DOMContentLoaded', () => {
             input.value = checked ? checked.value : '';
             input.addEventListener('input', syncSelection);
             syncSelection();
-            hint.textContent = '';
+            setHint('');
             input.focus();
         });
 

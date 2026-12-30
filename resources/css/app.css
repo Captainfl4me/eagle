@@ -176,6 +176,10 @@
         @apply mt-1.5 text-sm font-medium text-danger;
     }
 
+    .connection-error {
+        @apply font-medium text-alert;
+    }
+
     .input[aria-invalid='true'] {
         border-color: var(--theme-danger);
     }

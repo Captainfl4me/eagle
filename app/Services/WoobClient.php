@@ -288,16 +288,14 @@ class WoobClient
     {
         $result = $this->runWoobRaw($args, $module, $credentials, $instance);
 
+        // Woob can exit 0 and emit valid empty/partial JSON while still reporting
+        // a backend failure on stderr. Never turn that into a successful empty result.
+        if (preg_match('/^(?:Error|Bug)\([^)]*\):.*$/m', $result['stderr'], $matches)) {
+            throw new WoobException($this->redact(trim($matches[0]), $credentials));
+        }
+
         $decoded = json_decode($result['stdout'], true);
         if (! is_array($decoded)) {
-            // When a backend crashes (e.g. a module's XPath no longer matches the
-            // bank site), woob exits 0 with empty stdout and prints "Error(...)" /
-            // "Bug(...)" lines on stderr — surface those instead of the generic
-            // parse message.
-            if (preg_match('/^(?:Error|Bug)\([^)]*\):.*$/m', $result['stderr'], $matches)) {
-                throw new WoobException($this->redact(trim($matches[0]), $credentials));
-            }
-
             throw new WoobException($this->redact('Could not parse woob JSON output. '.$result['stderr'], $credentials));
         }
 

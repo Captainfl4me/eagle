@@ -148,6 +148,7 @@ class WoobClientTest extends TestCase
 
     public function test_woob_datadir_is_forwarded_to_the_process()
     {
+        $previous = getenv('WOOB_DATADIR');
         putenv('WOOB_DATADIR=/opt/woob-data/woob');
 
         try {
@@ -156,8 +157,14 @@ class WoobClientTest extends TestCase
 
             $this->assertSame('/opt/woob-data/woob', $captured['env']['WOOB_DATADIR']);
         } finally {
-            putenv('WOOB_DATADIR');
+            if ($previous === false) {
+                putenv('WOOB_DATADIR');
+            } else {
+                putenv("WOOB_DATADIR=$previous");
+            }
         }
+
+        $this->assertSame($previous, getenv('WOOB_DATADIR'));
     }
 
     public function test_unified_woob_binary_uses_the_bank_subcommand()

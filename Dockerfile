@@ -24,8 +24,67 @@ COPY resources ./resources
 COPY vite.config.js ./
 RUN NODE_ENV=production npm run build
 
+FROM php:8.4-cli AS woob
+
+ARG WOOB_COMMIT=851379c4
+ARG GECKODRIVER_VERSION=0.37.1
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        curl \
+        gnupg \
+        gpgv \
+        patch \
+        python3 \
+        python3-venv \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY docker/patches/bp-timeouts.patch docker/tests/bp_polling_test.py docker/tests/bp_import_test.py docker/tests/bp_login_fallback_test.py /tmp/
+COPY docker/patches/woob-selenium.patch /tmp/woob-selenium.patch
+
+RUN curl -fsSL "https://gitlab.com/woob/woob/-/archive/${WOOB_COMMIT}/woob-${WOOB_COMMIT}.tar.gz" -o /tmp/woob.tar.gz \
+    && echo '41a91794acc3bf530815f40109c3b6c7d77955d18b685880882be2758ea88935  /tmp/woob.tar.gz' | sha256sum -c - \
+    && mkdir -p /tmp/woob-src /opt/woob-dev-modules \
+    && tar -xzf /tmp/woob.tar.gz -C /tmp/woob-src --strip-components=1 \
+    && patch -d /tmp/woob-src -p1 < /tmp/bp-timeouts.patch \
+    && patch -d /tmp/woob-src -p1 < /tmp/woob-selenium.patch \
+    && PYTHONPYCACHEPREFIX=/tmp/woob-pycache python3 -m py_compile /tmp/woob-src/modules/bp/browser.py /tmp/woob-src/modules/bp/pages/login.py \
+    && python3 /tmp/bp_polling_test.py /tmp/woob-src/modules/bp/pages/login.py \
+    && cp -a /tmp/woob-src/modules/bp /tmp/woob-src/modules/linebourse /opt/woob-dev-modules/ \
+    && python3 -m venv /opt/woob \
+    && /opt/woob/bin/pip install --no-cache-dir \
+        /tmp/woob-src \
+        prettytable \
+        python-jose \
+        feedparser \
+        selenium==4.55.0 \
+        pdfminer.six==20260107 \
+        geopy \
+        cryptography \
+        pycryptodome \
+        xlrd \
+        cloudscraper \
+        chompjs \
+        jwt \
+        openai \
+    && mkdir -p /tmp/woob-build/.config/woob /opt/woob-data/woob/keyrings \
+    && printf 'https://updates.woob.tech/stable/main/\nfile:///opt/woob-dev-modules\n' > /tmp/woob-build/.config/woob/sources.list \
+    && curl -fsSL "https://updates.woob.tech/stable/main/trusted.gpg" -o /tmp/woob-trusted.gpg \
+    && cp /tmp/woob-trusted.gpg /opt/woob-data/woob/keyrings/https___updates_woob_tech_stable_main_.gpg \
+    && echo 'a1755b379793ff4922a7bfb5f566c019205f805b96f3420aee95938cd0d1634a  /opt/woob-data/woob/keyrings/https___updates_woob_tech_stable_main_.gpg' | sha256sum -c - \
+    && printf '%s' '202103171007' > /opt/woob-data/woob/keyrings/https___updates_woob_tech_stable_main_.version \
+    && env HOME=/tmp/woob-build WOOB_DATADIR=/opt/woob-data/woob /opt/woob/bin/woob config update < /dev/null \
+    && env HOME=/tmp/woob-build WOOB_DATADIR=/opt/woob-data/woob /opt/woob/bin/woob config info bp \
+    && /opt/woob/bin/python /tmp/bp_import_test.py /opt/woob-dev-modules \
+    && /opt/woob/bin/python /tmp/bp_login_fallback_test.py /opt/woob-dev-modules \
+    && curl -fsSL "https://github.com/mozilla/geckodriver/releases/download/v${GECKODRIVER_VERSION}/geckodriver-v${GECKODRIVER_VERSION}-linux64.tar.gz" -o /tmp/geckodriver.tar.gz \
+    && echo 'e815130ea95983e162ae91843b48d3a3ce991735635fce83a647afde21e09f7e  /tmp/geckodriver.tar.gz' | sha256sum -c - \
+    && tar -xzf /tmp/geckodriver.tar.gz -C /usr/local/bin \
+    && rm -rf /tmp/woob-src /tmp/woob-build /tmp/woob-pycache /tmp/woob.tar.gz /tmp/woob-trusted.gpg /tmp/geckodriver.tar.gz /tmp/bp-timeouts.patch /tmp/woob-selenium.patch /tmp/bp_polling_test.py /tmp/bp_import_test.py /tmp/bp_login_fallback_test.py
+
 # ---------------------------------------------------------------------------
-# Stage 3: Runtime image — PHP 8.4 required (composer.lock pins Symfony to >=8.4.1)
+# Stage 4: Runtime image — PHP 8.4 required (composer.lock pins Symfony to >=8.4.1)
 # ---------------------------------------------------------------------------
 FROM php:8.4-cli
 
@@ -34,6 +93,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates \
         curl \
+        firefox-esr \
         git \
         gnupg \
         gpgv \
@@ -52,24 +112,11 @@ RUN apt-get update \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
-# Woob and the optional dependencies recommended for its modules. Keep the
-# Python environment isolated from the system and expose the unified 3.x CLI.
-RUN python3 -m venv /opt/woob \
-    && /opt/woob/bin/pip install --no-cache-dir \
-        woob==3.7 \
-        prettytable \
-        python-jose \
-        feedparser \
-        selenium \
-        geopy \
-        cryptography \
-        pycryptodome \
-        xlrd \
-        cloudscraper \
-        chompjs \
-        jwt \
-        openai \
-    && ln -s /opt/woob/bin/woob /usr/local/bin/woob
+COPY --from=woob /opt/woob /opt/woob
+COPY --from=woob --chown=www-data:www-data /opt/woob-dev-modules /opt/woob-dev-modules
+COPY --from=woob --chown=www-data:www-data /opt/woob-data /opt/woob-data
+COPY --from=woob /opt/woob/bin/woob /usr/local/bin/woob
+COPY --from=woob /usr/local/bin/geckodriver /usr/local/bin/geckodriver
 
 # Composer binary.
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
@@ -110,9 +157,10 @@ RUN mkdir -p storage/framework/{cache,sessions,views} storage/logs bootstrap/cac
 # (USD => $, EUR => €, GBP => £). Override at runtime with -e APP_CURRENCY=EUR.
 #
 # Woob uses the unified 3.x CLI. Its HOME is on the persistent volume so the
-# www-data user can download modules and optionally keep its own backends file.
+# www-data user can keep configuration and session data between restarts.
 ENV HOME=/data \
     WOOB_BINARY=woob \
+    WOOB_DATADIR=/opt/woob-data/woob \
     APP_NAME=Eagle \
     APP_ENV=production \
     APP_DEBUG=false \
@@ -127,12 +175,13 @@ ENV HOME=/data \
     QUEUE_CONNECTION=database \
     MAIL_MAILER=log
 
-# Persistent SQLite, uploads, and Woob modules/configuration live on this volume.
+# Persistent SQLite, uploads, and Woob configuration live on this volume.
 VOLUME ["/data"]
 
 EXPOSE 8080
 
 COPY docker/supervisord.conf /etc/eagle-supervisord.conf
+COPY --chown=www-data:www-data docker/tests/woob_selenium_test.py /tmp/woob_selenium_test.py
 COPY --chown=www-data:www-data docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh && mkdir -p /data && chown www-data:www-data /data
 
@@ -140,5 +189,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD curl -fsS http://localhost:8080/ > /dev/null || exit 1
 
 USER www-data
+
+RUN /opt/woob/bin/python /tmp/woob_selenium_test.py && rm /tmp/woob_selenium_test.py
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

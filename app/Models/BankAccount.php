@@ -49,7 +49,7 @@ class BankAccount extends Model
      */
     public static function claimSync(int $id): bool
     {
-        $staleBefore = now()->subSeconds((int) config('services.woob.claim_ttl', 420));
+        $staleBefore = now()->subSeconds((int) config('services.woob.claim_ttl', 660));
 
         return static::query()
             ->where('id', $id)
@@ -88,7 +88,7 @@ class BankAccount extends Model
         $claimedAt = $this->sync_claimed_at ?? $this->updated_at;
 
         return $claimedAt !== null && $claimedAt->lessThan(
-            now()->subSeconds((int) config('services.woob.claim_ttl', 420))
+            now()->subSeconds((int) config('services.woob.claim_ttl', 660))
         );
     }
 

@@ -1,0 +1,29 @@
+name: Build Docker image for pull requests
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  docker:
+    name: Build image without push
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: false
+          platforms: linux/amd64
+          tags: eagle:pr-${{ github.event.pull_request.number }}
+          provenance: false

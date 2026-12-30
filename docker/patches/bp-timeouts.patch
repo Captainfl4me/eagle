@@ -1,0 +1,20 @@
+--- a/modules/bp/browser.py
++++ b/modules/bp/browser.py
+@@ -183 +183 @@
+-        self.driver.implicitly_wait(300)
++        self.driver.implicitly_wait(15)
+@@ -623 +623,4 @@
+-            self.page.login()
++            if self.page is None:
++                # Preserve the Selenium error instead of masking it with NoneType.
++                raise
++            self.page.login()
+--- a/modules/bp/pages/login.py
++++ b/modules/bp/pages/login.py
+@@ -34,0 +35 @@
++    AppValidationExpired,
+@@ -357 +358 @@
+-        while True:
++        while time.time() < timeout:
+@@ -367,0 +369 @@
++        raise AppValidationExpired()

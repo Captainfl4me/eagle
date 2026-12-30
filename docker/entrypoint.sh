@@ -33,6 +33,9 @@ php artisan config:cache >/dev/null 2>&1 || true
 php artisan route:cache >/dev/null 2>&1 || true
 php artisan event:cache >/dev/null 2>&1 || true
 
+mkdir -p "${HOME}/.config/woob"
+printf '%s\n' 'https://updates.woob.tech/stable/main/' 'file:///opt/woob-dev-modules' > "${HOME}/.config/woob/sources.list"
+
 # ---------------------------------------------------------------- processes
 # Supervisor keeps the HTTP server and the queue worker running, forwards
 # shutdown signals and restarts the worker if it exits unexpectedly.

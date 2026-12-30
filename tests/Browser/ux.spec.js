@@ -94,6 +94,44 @@ test('Credit Agricole requires a regional branch only when credentials are provi
     expect(await website.evaluate((field) => field.required)).toBe(false);
 });
 
+test('Bank connection failures use the alert color and clear on retry', async ({ page }) => {
+    let attempt = 0;
+    await page.route('**/bank-accounts/accounts', async (route) => {
+        attempt++;
+        await route.fulfill({
+            status: attempt === 1 ? 422 : 200,
+            contentType: 'application/json',
+            body: JSON.stringify(attempt === 1 ? { error: 'Bug(eagle_preview): test failure' } : { accounts: [] }),
+        });
+    });
+
+    await page.goto('/bank-accounts/create');
+    await chooseCragr(page);
+    const hint = page.locator('#check-connection-hint');
+
+    await page.locator('#check-connection').click();
+    await expect(hint).toContainText('Connection failed: Bug(eagle_preview): test failure');
+    await expect(hint).toHaveClass(/connection-error/);
+
+    const colors = await page.evaluate(() => {
+        const context = document.createElement('canvas').getContext('2d');
+        const normalize = (color) => {
+            context.fillStyle = color;
+            return context.fillStyle;
+        };
+
+        return {
+            hint: normalize(getComputedStyle(document.getElementById('check-connection-hint')).color),
+            alert: normalize(getComputedStyle(document.documentElement).getPropertyValue('--theme-alert')),
+        };
+    });
+    expect(colors.hint).toBe(colors.alert);
+
+    await page.locator('#check-connection').click();
+    await expect(hint).toContainText('Connection OK');
+    await expect(hint).not.toHaveClass(/connection-error/);
+});
+
 test('Credit Agricole empty advanced option preserves validation feedback', async ({ page }) => {
     const requestPayloads = [];
     page.on('request', (request) => {

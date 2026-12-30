@@ -289,7 +289,9 @@ Implemented in `app/Services/CategoryRuleService.php`:
 
 Bank sync is **fully optional** — manual transactions keep working with zero bank accounts. It shells out to the [woob](https://woob.dev) CLI (`boobank` or the unified `woob bank` 3.x CLI) to fetch account history and import operations as transactions.
 
-The official Docker image bundles Woob 3.7 and configures `WOOB_BINARY=woob` and `HOME=/data`, keeping downloaded modules and CLI-managed configuration on the persistent `/data` volume.
+The official Docker image bundles Woob from pinned development commit `851379c4` (24 December 2026), including the Banque Postale fix !1146. It overrides `bp` and `linebourse` from `/opt/woob-dev-modules`, keeps other modules on the stable repository, and includes Firefox ESR with geckodriver 0.37.1. `HOME=/data` persists configuration and session data, while `WOOB_DATADIR=/opt/woob-data/woob` stores repository metadata. The entrypoint rewrites `sources.list` at boot so older modules in an existing `/data` volume are not reactivated.
+
+Before copying the overridden modules, the build applies `docker/patches/bp-timeouts.patch`: the implicit Selenium wait is reduced from 300s to 15s, and strong-authentication polling raises `AppValidationExpired` after 300s rather than looping indefinitely. Python compilation, a fake-clock polling deadline test, and direct imports of `bp` and `linebourse` validate the patched modules during the build.
 
 ### Data model
 
@@ -326,7 +328,7 @@ Credentials are stored **encrypted** (`encrypted:array` cast) and never put on t
 
 ### Sync flow
 
-1. **Claim**: `BankAccount::claimSync($id)` atomically sets `sync_status='queued'` and `sync_claimed_at=now()`. Only one sync per account can run at a time (web + CLI share this claim). A claim left behind by an interrupted process becomes reclaimable after `WOOB_CLAIM_TTL` (default 420s).
+1. **Claim**: `BankAccount::claimSync($id)` atomically sets `sync_status='queued'` and `sync_claimed_at=now()`. Only one sync per account can run at a time (web + CLI share this claim). A claim left behind by an interrupted process becomes reclaimable after the calculated `WOOB_CLAIM_TTL` (minimum 660s by default).
 2. **Dispatch**: `SyncBankAccount` job is queued (DB-backed queue). Only the account **id** is queued — serializing the model would put decrypted credentials into the jobs table payload.
 3. **Stream**: `BankSyncService::syncAccount()` calls `WoobClient::streamHistory()` which runs `woob bank history <id>@<instance> --count <N> -f json_line` (or `boobank history ...` with the classic CLI) and consumes operations as they stream in (newest-first).
 4. **Import**: each operation is imported via `importOperation()`:
@@ -363,13 +365,16 @@ Uses the same atomic per-account claim as the web flow. Suitable for cron.
 |----------|---------|-------------|
 | `WOOB_BINARY` | `boobank` on the host, `woob` in Docker | woob CLI binary (`boobank` or `woob`) |
 | `WOOB_APP` | *(auto)* | App subcommand override (auto-detected as `bank` when binary is `woob`) |
-| `WOOB_TIMEOUT` | `180` | Per-process timeout in seconds |
+| `WOOB_DATADIR` | `/opt/woob-data/woob` in Docker | Repository metadata and downloaded stable modules |
+| `WOOB_TIMEOUT` | `480` | Per-process timeout, including up to 300s for strong authentication; the job timeout is 60s higher |
 | `WOOB_MAX_OPERATIONS` | `200` | Hard cap on operations per sync (0 = unlimited) |
 | `WOOB_KNOWN_STREAK` | `10` | Early-stop streak (0 = disabled) |
-| `WOOB_CLAIM_TTL` | `420` | Claim lease in seconds |
+| `WOOB_CLAIM_TTL` | `660` | Minimum claim lease in seconds; lower values are raised 60s above the queue retry delay |
 | `WOOB_MAX_OUTPUT` | `5242880` | Max bytes of woob stdout/stderr kept |
 | `QUEUE_CONNECTION` | `database` in Docker | Supervisor starts and restarts the queue worker automatically for the database driver; `sync` disables the worker |
-| `DB_QUEUE_RETRY_AFTER` | `360` | Queue retry delay (must exceed the 300s job timeout) |
+| `DB_QUEUE_RETRY_AFTER` | `600` | Minimum queue retry delay; lower values are raised 60s above the job timeout |
+
+The timeout invariant is enforced during configuration loading: `job = WOOB_TIMEOUT + 60`, `retry = max(DB_QUEUE_RETRY_AFTER, job + 60)`, and `claim = max(WOOB_CLAIM_TTL, retry + 60)`. This preserves higher values and automatically raises lower legacy values so a queued attempt cannot become available before its worker timeout, and an active claim cannot expire before the queue retry delay.
 
 ### Security
 

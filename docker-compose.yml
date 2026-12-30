@@ -19,7 +19,7 @@ services:
       - APP_CURRENCY=USD
       - CACHE_STORE=file
       - SESSION_DRIVER=file
-      - QUEUE_CONNECTION=sync
+      - QUEUE_CONNECTION=database
       - MAIL_MAILER=log
     volumes:
       - ./data:/data

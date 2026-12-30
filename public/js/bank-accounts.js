@@ -24,6 +24,80 @@ document.addEventListener('DOMContentLoaded', () => {
         instead: form?.dataset.i18nInstead ?? ' instead.',
     };
 
+    const moduleOptionGroups = document.querySelectorAll('[data-module-options-for]');
+
+    function hasCredentials() {
+        if (['login', 'password'].some((id) => (document.getElementById(id)?.value || '').trim() !== '')) {
+            return true;
+        }
+        const raw = document.getElementById('extra_options')?.value || '';
+        return raw.split(/\r\n|\r|\n/).some((line) => {
+            const trimmed = line.trim();
+            return trimmed !== '' && !trimmed.startsWith('#');
+        });
+    }
+
+    function hasExtraOption(key) {
+        const raw = document.getElementById('extra_options')?.value || '';
+        let value = null;
+        raw.split(/\r\n|\r|\n/).forEach((line) => {
+            const trimmed = line.trim();
+            if (trimmed === '' || trimmed.startsWith('#')) {
+                return;
+            }
+            const separator = trimmed.indexOf('=');
+            if (separator !== -1 && trimmed.slice(0, separator).trim() === key) {
+                value = trimmed.slice(separator + 1).trim();
+            }
+        });
+        return value !== null && value !== '';
+    }
+
+    function refreshModuleOptions() {
+        const backend = document.getElementById('backend')?.value || '';
+        const credentialsProvided = hasCredentials();
+        moduleOptionGroups.forEach((group) => {
+            const active = group.dataset.moduleOptionsFor === backend;
+            group.classList.toggle('hidden', !active);
+            group.querySelectorAll('[data-module-option]').forEach((field) => {
+                field.disabled = !active || !credentialsProvided;
+                field.required = active && credentialsProvided && field.dataset.required === '1' && !hasExtraOption(field.dataset.optionKey);
+            });
+        });
+    }
+
+    function bindBackendField() {
+        const backend = document.getElementById('backend');
+        if (backend) {
+            backend.addEventListener('input', refreshModuleOptions);
+            backend.addEventListener('change', refreshModuleOptions);
+        }
+    }
+
+    function getModuleOptions() {
+        const values = {};
+        document.querySelectorAll('[data-module-options-for]:not(.hidden) [data-module-option]:not(:disabled)').forEach((field) => {
+            values[field.dataset.optionKey] = field.value;
+        });
+        return values;
+    }
+
+    function validateModuleOptions() {
+        for (const field of document.querySelectorAll('#module-options [data-module-option]:required')) {
+            if (!field.checkValidity()) {
+                field.reportValidity();
+                return false;
+            }
+        }
+        return true;
+    }
+
+    bindBackendField();
+    ['login', 'password', 'extra_options'].forEach((id) => {
+        document.getElementById(id)?.addEventListener('input', refreshModuleOptions);
+    });
+    refreshModuleOptions();
+
     // "enter manually" swaps the backend dropdown for a free-text input.
     const backendToggle = document.getElementById('backend-manual-toggle');
     if (backendToggle) {
@@ -33,6 +107,8 @@ document.addEventListener('DOMContentLoaded', () => {
                 '<input type="text" name="backend" id="backend" required placeholder="' + i18n.backendPlaceholder + '" class="input" />';
             const input = document.getElementById('backend');
             input.value = current;
+            bindBackendField();
+            refreshModuleOptions();
             input.focus();
         });
     }
@@ -86,6 +162,9 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     checkButton.addEventListener('click', async () => {
+        if (!validateModuleOptions()) {
+            return;
+        }
         checkButton.disabled = true;
         checkButton.setAttribute('aria-busy', 'true');
         hint.textContent = i18n.contacting;
@@ -102,12 +181,16 @@ document.addEventListener('DOMContentLoaded', () => {
                     backend: document.getElementById('backend').value,
                     login: document.getElementById('login').value,
                     password: document.getElementById('password').value,
+                    module_options: getModuleOptions(),
                     extra_options: document.getElementById('extra_options').value,
                 }),
             });
             const data = await res.json();
             if (!res.ok || data.error) {
-                hint.textContent = i18n.connectionFailed + (data.error || res.statusText);
+                const validationMessage = data.errors
+                    ? Object.values(data.errors).flat().join(' ')
+                    : data.message;
+                hint.textContent = i18n.connectionFailed + (data.error || validationMessage || res.statusText);
                 return;
             }
 

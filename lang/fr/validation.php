@@ -168,6 +168,7 @@ return [
         'backend' => 'backend',
         'login' => 'identifiant',
         'extra_options' => 'options supplémentaires',
+        'module_options' => 'options du module',
         'sync_since' => 'date d\'import',
         'account_selection' => 'sélection de comptes',
         'planned_date' => 'date prévue',

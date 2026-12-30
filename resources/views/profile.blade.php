@@ -187,6 +187,10 @@
     </section>
 @endsection
 
+@push('head')
+    <link rel="stylesheet" href="{{ asset('css/ui.css') }}">
+@endpush
+
 @push('scripts')
     <script src="{{ asset('js/sync-status.js') }}" defer></script>
 @endpush

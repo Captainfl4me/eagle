@@ -36,5 +36,14 @@ php artisan event:cache >/dev/null 2>&1 || true
 mkdir -p "${HOME}/.config/woob"
 printf '%s\n' 'https://updates.woob.tech/stable/main/' 'file:///opt/woob-dev-modules' > "${HOME}/.config/woob/sources.list"
 
-# ---------------------------------------------------------------- serve
-exec php /var/www/html/artisan serve --host=0.0.0.0 --port="${APP_PORT:-8080}"
+# ---------------------------------------------------------------- processes
+# Supervisor keeps the HTTP server and the queue worker running, forwards
+# shutdown signals and restarts the worker if it exits unexpectedly.
+export APP_PORT="${APP_PORT:-8080}"
+if [ "${QUEUE_CONNECTION:-database}" = "database" ]; then
+    export EAGLE_WORKER_AUTOSTART=true
+else
+    export EAGLE_WORKER_AUTOSTART=false
+fi
+
+exec /usr/bin/supervisord -n -c /etc/eagle-supervisord.conf

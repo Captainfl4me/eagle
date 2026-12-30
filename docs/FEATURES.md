@@ -317,7 +317,7 @@ Unique constraint: `unique(user_id, backend, account_id)`.
 
 1. On the profile page, click "Add bank account" → `/bank-accounts/create`.
 2. Pick a **backend** from a dropdown of woob modules installed in the runtime environment (fetched via `WoobClient::listModules()`; manual text input fallback when woob is missing).
-3. Enter **credentials** (login, password, extra module options hidden behind an "Advanced" collapsible).
+3. Enter **credentials** (login, password, adaptive module options from `config/woob_modules.php`, extra module options hidden behind an "Advanced" collapsible). The Crédit Agricole module provides a dropdown of regional branches for its required `website` option. Required options and dropdown choices are validated server-side when credentials are supplied; advanced `key=value` options keep their existing precedence. Adaptive options are rejected without credentials so they cannot mask the host configuration, and manual backend values are preserved after validation errors.
 4. Click **"Check connection"** → `POST /bank-accounts/accounts` calls `WoobClient::listAccounts()` and renders the bank's accounts as one card per account (label, id, balance).
 5. Tick **one or several accounts** to import in a single submit. Each takes its name from its woob label (defaulting to the account id).
 6. Optionally pick an **"Import transactions since"** date — operations older than it are ignored on every sync (empty = whole available history).
@@ -369,6 +369,7 @@ Uses the same atomic per-account claim as the web flow. Suitable for cron.
 | `WOOB_KNOWN_STREAK` | `10` | Early-stop streak (0 = disabled) |
 | `WOOB_CLAIM_TTL` | `660` | Claim lease in seconds |
 | `WOOB_MAX_OUTPUT` | `5242880` | Max bytes of woob stdout/stderr kept |
+| `QUEUE_CONNECTION` | `database` in Docker | Supervisor starts and restarts the queue worker automatically for the database driver; `sync` disables the worker |
 | `DB_QUEUE_RETRY_AFTER` | `600` | Queue retry delay (must exceed the 540s job timeout) |
 
 ### Security

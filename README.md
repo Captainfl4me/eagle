@@ -156,7 +156,7 @@ Without Woob, all manual features (budgets, transactions, reallocations) work no
 
 ### Security notes
 
-- The container runs the app through `php artisan serve` (PHP's built-in web server). Fine for a single-user personal app behind an HTTPS reverse proxy, but not a hardened production server. For multi-user or internet-exposed deployments, prefer Nginx/FPM or Caddy/FrankenPHP.
+- The container runs the app through PHP's built-in web server under Supervisor, without an intermediate `artisan serve` process. Fine for a single-user personal app behind an HTTPS reverse proxy, but not a hardened production server. For multi-user or internet-exposed deployments, prefer Nginx/FPM or Caddy/FrankenPHP.
 - Secrets never end up in the image: `.dockerignore` excludes `.env*` and the local SQLite file.
 - The `SecurityHeaders` middleware adds defensive HTTP headers (CSP, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`) to every response.
 

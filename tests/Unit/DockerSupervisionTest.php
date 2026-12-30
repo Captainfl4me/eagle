@@ -13,7 +13,8 @@ class DockerSupervisionTest extends TestCase
         $this->assertStringContainsString('command=php artisan queue:work --no-interaction --verbose', $worker);
         $this->assertStringContainsString('autostart=%(ENV_EAGLE_WORKER_AUTOSTART)s', $worker);
         $this->assertStringContainsString('autorestart=true', $worker);
-        $this->assertStringContainsString('startsecs=0', $worker);
+        $this->assertStringContainsString('startsecs=1', $worker);
+        $this->assertStringContainsString('startretries=5', $worker);
         $this->assertStringContainsString('stopasgroup=true', $worker);
         $this->assertStringContainsString('killasgroup=true', $worker);
     }
@@ -28,13 +29,17 @@ class DockerSupervisionTest extends TestCase
         $this->assertStringContainsString('exec /usr/bin/supervisord -n -c /etc/eagle-supervisord.conf', $entrypoint);
     }
 
-    public function test_http_server_is_supervised_with_the_configured_port(): void
+    public function test_http_server_is_supervised_directly_with_the_configured_port(): void
     {
         $server = $this->programSection('eagle-server');
 
-        $this->assertStringContainsString('--port=%(ENV_APP_PORT)s', $server);
+        $this->assertStringContainsString('command=php -S 0.0.0.0:%(ENV_APP_PORT)s /var/www/html/vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php', $server);
+        $this->assertStringContainsString('directory=/var/www/html/public', $server);
+        $this->assertStringContainsString('environment=PHP_CLI_SERVER_WORKERS="1"', $server);
+        $this->assertStringNotContainsString('artisan serve', $server);
         $this->assertStringContainsString('autorestart=true', $server);
-        $this->assertStringContainsString('startsecs=0', $server);
+        $this->assertStringContainsString('startsecs=1', $server);
+        $this->assertStringContainsString('startretries=5', $server);
         $this->assertStringContainsString('stopasgroup=true', $server);
         $this->assertStringContainsString('killasgroup=true', $server);
         $this->assertStringContainsString('export APP_PORT="${APP_PORT:-8080}"', $this->readFile('docker/entrypoint.sh'));

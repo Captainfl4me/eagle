@@ -243,8 +243,25 @@ class BankAccountController extends Controller
         foreach ($this->parseExtraOptions($data['extra_options'] ?? null) as $key => $value) {
             $credentials[$key] = $value;
         }
+        $this->validateRequiredModuleOptions($data, $credentials);
 
         return $credentials === [] ? null : $credentials;
+    }
+
+    private function validateRequiredModuleOptions(array $data, array $credentials): void
+    {
+        if ($credentials === []) {
+            return;
+        }
+
+        $definitions = config('woob_modules.'.($data['backend'] ?? ''), []);
+        foreach ($definitions as $key => $definition) {
+            if (! empty($definition['required']) && (! isset($credentials[$key]) || $credentials[$key] === '')) {
+                throw ValidationException::withMessages([
+                    'module_options.'.$key => __('validation.required', ['attribute' => __($definition['label'])]),
+                ]);
+            }
+        }
     }
 
     private function parseModuleOptions(array $data): array
@@ -256,6 +273,11 @@ class BankAccountController extends Controller
                 throw ValidationException::withMessages(['module_options' => __('messages.invalid_option_name', ['key' => $key])]);
             }
             if ($value !== null && $value !== '') {
+                if (isset($definitions[$key]['choices']) && ! array_key_exists($value, $definitions[$key]['choices'])) {
+                    throw ValidationException::withMessages([
+                        'module_options.'.$key => __('validation.in', ['attribute' => __($definitions[$key]['label'])]),
+                    ]);
+                }
                 $options[$key] = $value;
             }
         }

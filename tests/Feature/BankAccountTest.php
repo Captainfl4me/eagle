@@ -35,7 +35,7 @@ class BankAccountTest extends TestCase
             'backend' => 'cragr',
             'login' => 'jane',
             'password' => 's3cret',
-            'module_options' => [],
+            'module_options' => ['website' => 'www.ca-paris.fr'],
             'extra_options' => null,
         ], $overrides);
     }
@@ -130,6 +130,7 @@ class BankAccountTest extends TestCase
     public function test_store_creates_account_with_credentials_encrypted_at_rest()
     {
         $response = $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
+            'module_options' => [],
             'extra_options' => "website = https://bank.example\n# comment\n",
         ]));
 
@@ -164,6 +165,34 @@ class BankAccountTest extends TestCase
         $this->assertSame('www.ca-paris.fr', BankAccount::sole()->credentials['website']);
     }
 
+    public function test_extra_options_override_adaptive_module_options()
+    {
+        $response = $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
+            'extra_options' => 'website=www.ca-normandie.fr',
+        ]));
+
+        $response->assertRedirect(route('profile'));
+        $this->assertSame('www.ca-normandie.fr', BankAccount::sole()->credentials['website']);
+    }
+
+    public function test_store_requires_adaptive_module_options_when_credentials_are_provided()
+    {
+        $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
+            'module_options' => [],
+        ]))->assertSessionHasErrors('module_options.website');
+
+        $this->assertDatabaseCount('bank_accounts', 0);
+    }
+
+    public function test_store_rejects_an_adaptive_module_option_outside_its_choices()
+    {
+        $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
+            'module_options' => ['website' => 'https://bank.example'],
+        ]))->assertSessionHasErrors('module_options.website');
+
+        $this->assertDatabaseCount('bank_accounts', 0);
+    }
+
     public function test_store_creates_multiple_accounts_at_once_with_woob_labels()
     {
         $response = $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
@@ -187,7 +216,7 @@ class BankAccountTest extends TestCase
     public function test_store_without_credentials_saves_null_for_host_config_fallback()
     {
         $this->actingAs($this->user)->post(route('bank-accounts.store'), $this->validPayload([
-            'login' => '', 'password' => '', 'extra_options' => '',
+            'login' => '', 'password' => '', 'module_options' => [], 'extra_options' => '',
         ]))->assertRedirect(route('profile'));
 
         $this->assertNull(BankAccount::sole()->credentials);
@@ -589,6 +618,26 @@ class BankAccountTest extends TestCase
         $this->assertDatabaseCount('bank_accounts', 0); // helper never persists
     }
 
+    public function test_accounts_endpoint_rejects_missing_or_invalid_adaptive_module_options()
+    {
+        $fake = new FakeWoobClient;
+        $this->app->instance(WoobClient::class, $fake);
+        $payload = [
+            'backend' => 'cragr',
+            'login' => 'jane',
+            'password' => 's3cret',
+        ];
+
+        $this->actingAs($this->user)->postJson(route('bank-accounts.accounts'), $payload)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('module_options.website');
+        $this->actingAs($this->user)->postJson(route('bank-accounts.accounts'), $payload + [
+            'module_options' => ['website' => 'https://bank.example'],
+        ])->assertStatus(422)->assertJsonValidationErrors('module_options.website');
+
+        $this->assertSame([], $fake->accountCalls);
+    }
+
     public function test_accounts_endpoint_returns_422_on_woob_failure_or_bad_input()
     {
         $fake = new FakeWoobClient;
@@ -597,6 +646,7 @@ class BankAccountTest extends TestCase
 
         $this->actingAs($this->user)->postJson(route('bank-accounts.accounts'), [
             'backend' => 'cragr', 'login' => 'jane', 'password' => 'wrong',
+            'module_options' => ['website' => 'www.ca-paris.fr'],
         ])->assertStatus(422)->assertJsonPath('error', 'bad credentials');
 
         $this->actingAs($this->user)->postJson(route('bank-accounts.accounts'), [

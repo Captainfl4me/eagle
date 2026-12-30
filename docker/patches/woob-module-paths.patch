@@ -1,0 +1,14 @@
+--- a/woob/core/modules.py
++++ b/woob/core/modules.py
+@@ -325,6 +325,11 @@
+     def __init__(self, repositories: Repositories) -> None:
+         super().__init__(repositories.modules_dir, repositories.version)
+         self.repositories = repositories
++        # Prebuilt local indexes do not call build_index() in this process.
++        # Register their parents so dependencies resolve regardless of load order.
++        for repository in repositories.repositories:
++            if repository.local:
++                _add_in_modules_path(repository.localurl2path())
+         # repositories.modules_dir is ...../woob_modules
+         # shouldn't be in sys.path, its parent should
+         # or we add it in woob_modules.__path__

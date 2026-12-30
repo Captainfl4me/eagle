@@ -59,14 +59,17 @@ RUN curl -fsSL "https://gitlab.com/woob/woob/-/archive/${WOOB_COMMIT}/woob-${WOO
         chompjs \
         jwt \
         openai \
-    && mkdir -p /tmp/woob-build/.config/woob /opt/woob-data/woob \
+    && mkdir -p /tmp/woob-build/.config/woob /opt/woob-data/woob/keyrings \
     && printf 'https://updates.woob.tech/stable/main/\nfile:///opt/woob-dev-modules\n' > /tmp/woob-build/.config/woob/sources.list \
-    && yes | env HOME=/tmp/woob-build WOOB_DATADIR=/opt/woob-data/woob /opt/woob/bin/woob config update \
-    && echo 'a1755b379793ff4922a7bfb5f566c019205f805b96f3420aee95938cd0d1634a  /opt/woob-data/woob/keyrings/https___updates_woob_tech_stable_main_' | sha256sum -c - \
+    && curl -fsSL "https://updates.woob.tech/stable/main/trusted.gpg" -o /tmp/woob-trusted.gpg \
+    && cp /tmp/woob-trusted.gpg /opt/woob-data/woob/keyrings/https___updates_woob_tech_stable_main_.gpg \
+    && echo 'a1755b379793ff4922a7bfb5f566c019205f805b96f3420aee95938cd0d1634a  /opt/woob-data/woob/keyrings/https___updates_woob_tech_stable_main_.gpg' | sha256sum -c - \
+    && printf '%s' '202103171007' > /opt/woob-data/woob/keyrings/https___updates_woob_tech_stable_main_.version \
+    && env HOME=/tmp/woob-build WOOB_DATADIR=/opt/woob-data/woob /opt/woob/bin/woob config update < /dev/null \
     && curl -fsSL "https://github.com/mozilla/geckodriver/releases/download/v${GECKODRIVER_VERSION}/geckodriver-v${GECKODRIVER_VERSION}-linux64.tar.gz" -o /tmp/geckodriver.tar.gz \
     && echo 'e815130ea95983e162ae91843b48d3a3ce991735635fce83a647afde21e09f7e  /tmp/geckodriver.tar.gz' | sha256sum -c - \
     && tar -xzf /tmp/geckodriver.tar.gz -C /usr/local/bin \
-    && rm -rf /tmp/woob-src /tmp/woob-build /tmp/woob.tar.gz /tmp/geckodriver.tar.gz
+    && rm -rf /tmp/woob-src /tmp/woob-build /tmp/woob.tar.gz /tmp/woob-trusted.gpg /tmp/geckodriver.tar.gz
 
 # ---------------------------------------------------------------------------
 # Stage 4: Runtime image — PHP 8.4 required (composer.lock pins Symfony to >=8.4.1)

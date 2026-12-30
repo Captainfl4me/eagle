@@ -519,7 +519,7 @@ All routes require authentication. Owner-scoped. The account list lives on the *
 
 **Returns**: HTML page (`bank-accounts/create.blade.php`) with:
 - Backend dropdown (fed by `WoobClient::listModules()`; text input fallback when woob is missing).
-- Credentials fields (login, password, extra options behind an "Advanced" collapsible).
+- Credentials fields (login, password, adaptive module options from `config/woob_modules.php`, extra options behind an "Advanced" collapsible).
 - "Check connection" button.
 - "Import transactions since" date picker.
 
@@ -533,6 +533,7 @@ All routes require authentication. Owner-scoped. The account list lives on the *
 | `backend` | string | ✅ | woob module name (`^[A-Za-z0-9_]+$`) |
 | `login` | string | ❌ | Bank login |
 | `password` | string | ❌ | Bank password |
+| `module_options` | object | ❌ | Adaptive options from `config/woob_modules.php`; they require login, password, or advanced options, required options are enforced and configured choices are validated |
 | `extra_options` | string | ❌ | `key=value` lines (max 2000 chars) for module-specific options |
 
 **Returns**: JSON — either the account list:
@@ -543,7 +544,7 @@ All routes require authentication. Owner-scoped. The account list lives on the *
   ]
 }
 ```
-or an error (HTTP 422): `{"error": "..."}` (credentials redacted).
+or an error (HTTP 422): `{"error": "..."}` for Woob failures, or Laravel's `{"message": "...", "errors": {...}}` validation format (credentials redacted).
 
 **Notes**:
 - Credentials are used **only for this one call** — nothing is saved at this step.
@@ -558,6 +559,7 @@ or an error (HTTP 422): `{"error": "..."}` (credentials redacted).
 | `backend` | string | ✅ | woob module name |
 | `login` | string | ❌ | Bank login |
 | `password` | string | ❌ | Bank password |
+| `module_options` | object | ❌ | Adaptive options from `config/woob_modules.php`; they require login, password, or advanced options, required options are enforced and configured choices are validated |
 | `extra_options` | string | ❌ | `key=value` lines |
 | `sync_since` | string `Y-m-d` | ❌ | Only import operations from this date on (empty = whole history) |
 

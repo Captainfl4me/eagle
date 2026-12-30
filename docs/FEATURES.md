@@ -368,6 +368,7 @@ Uses the same atomic per-account claim as the web flow. Suitable for cron.
 | `WOOB_KNOWN_STREAK` | `10` | Early-stop streak (0 = disabled) |
 | `WOOB_CLAIM_TTL` | `420` | Claim lease in seconds |
 | `WOOB_MAX_OUTPUT` | `5242880` | Max bytes of woob stdout/stderr kept |
+| `QUEUE_CONNECTION` | `database` in Docker | The Docker entrypoint starts a queue worker automatically for the database driver |
 | `DB_QUEUE_RETRY_AFTER` | `360` | Queue retry delay (must exceed the 300s job timeout) |
 
 ### Security

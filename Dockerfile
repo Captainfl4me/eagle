@@ -122,7 +122,7 @@ ENV HOME=/data \
     SESSION_SECURE_COOKIE=true \
     SESSION_ENCRYPT=true \
     CACHE_STORE=file \
-    QUEUE_CONNECTION=sync \
+    QUEUE_CONNECTION=database \
     MAIL_MAILER=log
 
 # Persistent SQLite, uploads, and Woob modules/configuration live on this volume.

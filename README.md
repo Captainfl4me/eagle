@@ -52,7 +52,7 @@ docker run -d --name eagle -p 8080:8080 \
 # 3. Register your account on the /register page
 ```
 
-The container serves the app on port **8080** internally. SQLite data is stored in **`/data`** — mount a volume there to keep your budgets across runs. On first boot the entrypoint generates an `APP_KEY`, creates the SQLite database, and runs migrations automatically.
+The container serves the app on port **8080** internally. SQLite data is stored in **`/data`** — mount a volume there to keep your budgets across runs. On first boot the entrypoint generates an `APP_KEY`, creates the SQLite database, and runs migrations automatically. It also starts the database queue worker used by bank synchronization.
 
 ### Option B: Build the image locally
 
@@ -108,7 +108,7 @@ All configuration is done via `-e` flags or the `environment:` section in compos
 | `SESSION_SECURE_COOKIE` | `true` | Only send session cookie over HTTPS. Set `false` for plain-HTTP local use |
 | `SESSION_ENCRYPT` | `true` | Encrypt session payload at rest |
 | `CACHE_STORE` | `file` | Cache driver |
-| `QUEUE_CONNECTION` | `sync` | Queue driver. Use `database` + a queue worker for bank sync |
+| `QUEUE_CONNECTION` | `database` | Queue driver. The entrypoint starts a worker automatically for `database`; `sync` runs jobs inline |
 | `TRUSTED_PROXIES` | *(unset)* | Comma-separated proxy IPs/CIDRs whose `X-Forwarded-*` headers are trusted. Set to your reverse proxy's IP when terminating TLS |
 | `WOOB_BINARY` | `boobank` on the host, `woob` in Docker | woob CLI binary (`boobank` or `woob` for the unified 3.x CLI) |
 | `WOOB_TIMEOUT` | `180` | Per-process woob timeout in seconds |
@@ -147,10 +147,10 @@ The official Docker image includes [woob](https://woob.dev) 3.7, GPG and the opt
 To use bank sync:
 
 1. Keep `/data` on a persistent volume writable by `www-data`.
-2. Set `QUEUE_CONNECTION=database` and run a queue worker: `php artisan queue:listen`.
+2. Keep `QUEUE_CONNECTION=database` (the default). The entrypoint starts `php artisan queue:work` automatically; custom images must run a worker themselves.
 3. Configure `WOOB_TIMEOUT`, etc. as needed. `WOOB_BINARY` defaults to `woob` in the image; override it only for a classic `boobank` setup.
 
-For non-Docker installations, install Woob on the host (`pip install woob` or `apt install weboob`) and configure `WOOB_BINARY` accordingly.
+For non-Docker installations, install Woob on the host (`pip install woob` or `apt install weboob`), configure `WOOB_BINARY`, set `QUEUE_CONNECTION=database`, and run `php artisan queue:work`.
 
 Without Woob, all manual features (budgets, transactions, reallocations) work normally.
 

@@ -33,5 +33,9 @@ php artisan config:cache >/dev/null 2>&1 || true
 php artisan route:cache >/dev/null 2>&1 || true
 php artisan event:cache >/dev/null 2>&1 || true
 
+if [ "${QUEUE_CONNECTION:-database}" = "database" ]; then
+    php artisan queue:work --no-interaction --verbose &
+fi
+
 # ---------------------------------------------------------------- serve
 exec php /var/www/html/artisan serve --host=0.0.0.0 --port="${APP_PORT:-8080}"

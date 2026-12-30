@@ -61,6 +61,7 @@ class BankAccountTest extends TestCase
         $response->assertSee('Bank accounts', false);
         $response->assertSee('My checking');
         $response->assertDontSee('Other secret account');
+        $response->assertSee('css/ui.css', false);
         $response->assertSee('js/sync-status.js', false);
     }
 
